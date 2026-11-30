@@ -313,7 +313,7 @@ export async function consultarMovimentosDiariosSankhya(env, filtros, emAberto =
         WHERE F.CODEMP = 1
           AND F.CODCTABCOINT IN (${contas.join(',')})
           AND F.RECDESP IN (1, -1)
-          AND F.PROVISAO = 'N'
+          AND ${condicaoProvisao}
           AND F.DHBAIXA IS NULL
           AND F.DTVENC >= DATE '${filtros.inicio}'
           AND F.DTVENC < DATE '${filtros.fim}' + 1
