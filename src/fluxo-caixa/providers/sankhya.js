@@ -232,6 +232,10 @@ export async function consultarMovimentosDiariosSankhya(env, filtros, emAberto =
     '  MBC.CODCTABCOINT'
   ].join(String.fromCharCode(10));
 
+    const condicaoProvisao = filtros.incluirProvisoes === true
+    ? "F.PROVISAO IN ('N', 'S')"
+    : "F.PROVISAO = 'N'";
+
     function sqlDataPrevistaFluxo() {
     const base = 'TRUNC(F.DTVENC) + NVL(T.CARENCIA, 0)';
     const diaSemana = `((${base}) - TRUNC((${base}), 'IW'))`;
@@ -272,7 +276,7 @@ export async function consultarMovimentosDiariosSankhya(env, filtros, emAberto =
       WHERE F.CODEMP = 1
         AND F.CODCTABCOINT IN (${contas.join(',')})
         AND F.RECDESP IN (1, -1)
-        AND F.PROVISAO = 'N'
+        AND ${condicaoProvisao}
         AND F.DHBAIXA IS NULL
         AND F.DTVENC >= DATE '${filtros.inicio}'
         AND F.DTVENC < DATE '${filtros.fim}' + 1
