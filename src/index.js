@@ -115,6 +115,7 @@ import {
   consultarSaldoInicialSankhya,
   consultarMovimentosDiariosSankhya
 } from './fluxo-caixa/providers/sankhya.js';
+import { consultarBaixadosDiariosSankhya } from './fluxo-caixa/providers/sankhya.js';
 import {
   validarFiltrosFluxoCaixa
 } from './fluxo-caixa/filtros.js';
@@ -1169,9 +1170,10 @@ if (url.pathname === '/api/devolucoes' && request.method === 'GET') {
   return listarVendasRentabilidadeSankhya(request, env);
 }
 
-      if (
+if (
   url.pathname === '/api/fluxo-caixa/movimentos-diarios' ||
-  url.pathname === '/api/fluxo-caixa/em-aberto'
+  url.pathname === '/api/fluxo-caixa/em-aberto' ||
+  url.pathname === '/api/fluxo-caixa/baixados'
 ) {
   const headers = {
     'Cache-Control': 'no-store'
@@ -1229,6 +1231,19 @@ if (url.pathname === '/api/devolucoes' && request.method === 'GET') {
       return json({
         error: 'Uma das contas selecionadas não existe na lista atual.'
       }, 400, headers);
+    }
+
+        if (url.pathname === '/api/fluxo-caixa/baixados') {
+      const baixados = await consultarBaixadosDiariosSankhya(env, filtros);
+
+      return json({
+        sucesso: true,
+        origem: 'sankhya',
+        inicio: filtros.inicio,
+        fim: filtros.fim,
+        unidadeValores: 'centavos',
+        baixados
+      }, 200, headers);
     }
 
     const emAberto = url.pathname === '/api/fluxo-caixa/em-aberto';
