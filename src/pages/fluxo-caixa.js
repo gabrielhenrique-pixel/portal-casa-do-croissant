@@ -1132,6 +1132,94 @@ document.getElementById('consultarDiarioFluxo')
 
           caixaAberto.appendChild(tabelaAberto);
           fragmento.appendChild(caixaAberto);
+
+          var projPorDia = new Map();
+
+          function obterDiaProjetado(data) {
+            if (!projPorDia.has(data)) {
+              projPorDia.set(data, {
+                realizado: 0,
+                receber: 0,
+                pagar: 0
+              });
+            }
+            return projPorDia.get(data);
+          }
+
+          movimentosConta.forEach(function (mov) {
+            var dia = obterDiaProjetado(mov.data);
+            dia.realizado = somar(dia.realizado, mov.diferencaCentavos);
+          });
+
+          aberto.previstos.forEach(function (p) {
+            if (p.contaId !== conta.id) return;
+
+            var dia = obterDiaProjetado(p.data);
+            dia.receber = somar(dia.receber, p.receberCentavos);
+            dia.pagar = somar(dia.pagar, p.pagarCentavos);
+          });
+
+          var tituloProj = document.createElement('h3');
+          tituloProj.textContent = 'Saldo projetado por vencimento';
+          fragmento.appendChild(tituloProj);
+
+          var caixaProj = document.createElement('div');
+          caixaProj.className = 'tabela-fluxo-container';
+
+          var tabelaProj = document.createElement('table');
+          tabelaProj.className = 'tabela-fluxo';
+          tabelaProj.setAttribute(
+            'aria-label', 'Saldo projetado por vencimento — ' + conta.descricao
+          );
+
+          var topoProj = tabelaProj.createTHead().insertRow();
+          [
+            'Data',
+            'Movimento líquido realizado',
+            'A receber',
+            'A pagar',
+            'Saldo projetado'
+          ].forEach(function (nome) {
+            var th = document.createElement('th');
+            th.scope = 'col';
+            th.textContent = nome;
+            topoProj.appendChild(th);
+          });
+
+          var corpoProj = tabelaProj.createTBody();
+          
+          var saldoProj = conta.saldoInicialCentavos;
+
+          inserirLinha(corpoProj, [
+            'Saldo inicial', '—', '—', '—', dinheiro(saldoProj)
+          ], 'linha-saldo');
+
+          Array.from(projPorDia.keys()).sort().forEach(function (data) {
+            var dia = projPorDia.get(data);
+            saldoProj = somar(saldoProj, dia.realizado);
+            saldoProj = somar(saldoProj, dia.receber);
+            saldoProj = somar(saldoProj, -dia.pagar);
+
+            inserirLinha(corpoProj, [
+              data.split('-').reverse().join('/'),
+              dinheiro(dia.realizado),
+              dinheiro(dia.receber),
+              dinheiro(dia.pagar),
+              dinheiro(saldoProj)
+            ]);
+          });
+
+          inserirLinha(tabelaProj.createTFoot(), [
+            'Total do período / saldo final projetado',
+            dinheiro(somar(entradas, -saidas)),
+            dinheiro(receber),
+            dinheiro(pagar),
+            dinheiro(saldoProj)
+          ], 'linha-saldo');
+
+          caixaProj.appendChild(tabelaProj);
+          fragmento.appendChild(caixaProj);
+          
         }
       });
 
