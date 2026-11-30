@@ -551,10 +551,10 @@ export function fluxoCaixaPage() {
       Títulos baixados
     </label>
 
-    <label class="opcao-caixa indisponivel">
-         <input id="fluxoCarencia" type="checkbox" disabled>
-      Carência
-    </label>
+      <label class="opcao-caixa">
+        <input id="fluxoCarencia" type="checkbox">
+        Carência (Float)
+      </label>
 
     <label class="opcao-caixa">
       <input id="fluxoConciliado" type="checkbox">
@@ -795,7 +795,8 @@ document.getElementById('estadoDiarioFluxo').textContent = '';
 [
   'fluxoInicio',
   'fluxoFim',
-  'fluxoConciliado'
+  'fluxoConciliado',
+  'fluxoCarencia'
 ].forEach(function (id) {
   document.getElementById(id)
     .addEventListener('input', invalidarDiarioFluxo);
@@ -852,6 +853,9 @@ document.getElementById('consultarDiarioFluxo')
       if (!parametros) return;
 
       var consulta = parametros.toString();
+      var usarFloat = document.getElementById('fluxoCarencia').checked;
+      var parametrosAberto = new URLSearchParams(consulta);
+       parametrosAberto.set('carencia', usarFloat ? '1' : '0');
 
       consultandoDiarioFluxo = true;
       botao.disabled = true;
@@ -868,7 +872,7 @@ document.getElementById('consultarDiarioFluxo')
         ),
         buscarJsonDiarioFluxo(
           '/api/fluxo-caixa/em-aberto',
-          consulta
+          parametrosAberto.toString()
         ).catch(function () {
           return null;
         })
@@ -882,30 +886,79 @@ document.getElementById('consultarDiarioFluxo')
 
       var saldos = respostas[0];
       var diario = respostas[1];
-      var aberto = respostas[2];
+      var respostaAberto = respostas[2];
       var contasPedidas = parametros.get('contas').split(',');
-      var chavesPrevistas = new Set();
+      var aberto = { previstos: [] };
+      var linhasProjecao = [];
+      var abertoValido = false;
 
-      var abertoValido = aberto &&
-        aberto.inicio === parametros.get('inicio') &&
-        aberto.fim === parametros.get('fim') &&
-        aberto.unidadeValores === 'centavos' &&
-        Array.isArray(aberto.previstos) &&
-        aberto.previstos.every(function (p) {
-          if (!p) return false;
-          var chave = p.contaId + ':' + p.data;
-          if (
-            !contasPedidas.includes(p.contaId) ||
-            !/^\d{4}-\d{2}-\d{2}$/.test(p.data) ||
-            p.data < aberto.inicio || p.data > aberto.fim ||
-            !Number.isSafeInteger(p.titulos) || p.titulos <= 0 ||
-            !Number.isSafeInteger(p.receberCentavos) ||
-            !Number.isSafeInteger(p.pagarCentavos) ||
-            chavesPrevistas.has(chave)
-          ) return false;
-          chavesPrevistas.add(chave);
-          return true;
-        });
+      if (
+        respostaAberto &&
+        respostaAberto.inicio === parametros.get('inicio') &&
+        respostaAberto.fim === parametros.get('fim') &&
+        respostaAberto.unidadeValores === 'centavos'
+      ) {
+        var itensAberto = usarFloat
+          ? respostaAberto.previsoes
+          : respostaAberto.previstos;
+
+        if (
+          Array.isArray(itensAberto) &&
+          (!usarFloat || respostaAberto.considerarCarencia === true)
+        ) {
+          var porVencimento = new Map();
+          var chavesLidas = new Set();
+
+          abertoValido = itensAberto.every(function (p) {
+            if (!p || !contasPedidas.includes(p.contaId)) return false;
+
+            var venc = usarFloat ? p.vencimento : p.data;
+            var prev = usarFloat ? p.dataPrevista : p.data;
+            var formatoData = /^\d{4}-\d{2}-\d{2}$/;
+
+            // O filtro limita o vencimento, não a data projetada.
+            if (
+              !formatoData.test(venc) || !formatoData.test(prev) ||
+              venc < respostaAberto.inicio || venc > respostaAberto.fim ||
+              !Number.isSafeInteger(p.titulos) || p.titulos <= 0 ||
+              !Number.isSafeInteger(p.receberCentavos) ||
+              !Number.isSafeInteger(p.pagarCentavos)
+            ) return false;
+
+            var chave = [p.contaId, venc, prev].join(':');
+            if (chavesLidas.has(chave)) return false;
+            chavesLidas.add(chave);
+
+            // Primeira tabela: preserva o vencimento original.
+            var chaveVenc = p.contaId + ':' + venc;
+            var grupo = porVencimento.get(chaveVenc) || {
+              contaId: p.contaId,
+              data: venc,
+              titulos: 0,
+              receberCentavos: 0,
+              pagarCentavos: 0
+            };
+
+            grupo.titulos = somar(grupo.titulos, p.titulos);
+            grupo.receberCentavos = somar(grupo.receberCentavos, p.receberCentavos);
+            grupo.pagarCentavos = somar(grupo.pagarCentavos, p.pagarCentavos);
+            porVencimento.set(chaveVenc, grupo);
+
+            // Segunda tabela: usa a previsão que veio da API.
+            linhasProjecao.push({
+              contaId: p.contaId,
+              data: prev,
+              receberCentavos: p.receberCentavos,
+              pagarCentavos: p.pagarCentavos
+            });
+            return true;
+          });
+
+          if (abertoValido) {
+            aberto.previstos = Array.from(porVencimento.values());
+          }
+        }
+      }
 
       if (
         !Array.isArray(saldos.contas) ||
@@ -1151,7 +1204,7 @@ document.getElementById('consultarDiarioFluxo')
             dia.realizado = somar(dia.realizado, mov.diferencaCentavos);
           });
 
-          aberto.previstos.forEach(function (p) {
+          linhasProjecao.forEach(function (p) {
             if (p.contaId !== conta.id) return;
 
             var dia = obterDiaProjetado(p.data);
@@ -1160,7 +1213,9 @@ document.getElementById('consultarDiarioFluxo')
           });
 
           var tituloProj = document.createElement('h3');
-          tituloProj.textContent = 'Saldo projetado por vencimento';
+          tituloProj.textContent = usarFloat
+            ? 'Saldo projetado com carência'
+            : 'Saldo projetado por vencimento';
           fragmento.appendChild(tituloProj);
 
           var caixaProj = document.createElement('div');
