@@ -1412,8 +1412,15 @@ $('pedidosAFaturarValor').textContent = moeda.format(
   numero(pedidosAFaturar.valor)
 );
 
-$('pedidosAFaturarCaixas').textContent =
-  caixas.format(numero(pedidosAFaturar.caixas)) + ' caixas';
+var faltamFatores = pedidosAFaturar.produtosSemConversao || [];
+
+$('pedidosAFaturarCaixas').textContent = faltamFatores.length
+  ? 'Conferir conversão na aba Produtos'
+  : caixas.format(numero(pedidosAFaturar.caixas)) + ' caixas';
+
+$('pedidosAFaturarCaixas').title = faltamFatores.length
+  ? 'Produtos sem conversão válida: ' + faltamFatores.join(', ')
+  : '';
 
 $('devolucoesValor').textContent = moeda.format(
   numero(devolucoes.valor)
