@@ -587,6 +587,53 @@ export function fluxoCaixaPage() {
     width: min(320px, 78vw);
   }
 }
+
+.barra-filtros-caixa .contas-caixa > summary.campo-contas-resumo {
+  display: grid;
+  gap: 7px;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  list-style: none;
+  cursor: pointer;
+}
+
+.campo-contas-resumo::-webkit-details-marker {
+  display: none;
+}
+
+.campo-contas-label {
+  color: #29475d;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.campo-contas-valor {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  box-sizing: border-box;
+  height: 44px;
+  min-width: 0;
+  padding: 0 12px;
+  border: 1px solid #cbd8e3;
+  border-radius: 9px;
+  background: #fff;
+  color: #173f59;
+}
+
+#textoContasFluxo {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.contas-caixa[open] .campo-contas-valor {
+  border-color: #2d739c;
+}
     
   </style>
 </head>
@@ -614,7 +661,13 @@ export function fluxoCaixaPage() {
     </div>
 
       <details class="contas-caixa"
-    <summary>Contas e caixas</summary>
+          <summary class="campo-contas-resumo">
+        <span class="campo-contas-label">Contas bancárias</span>
+        <span class="campo-contas-valor">
+          <span id="textoContasFluxo">Selecionar contas</span>
+          <span aria-hidden="true">▾</span>
+        </span>
+      </summary>
 
     <div class="conteudo-contas-caixa">
       <div class="acoes-contas-caixa">
@@ -710,6 +763,39 @@ export function fluxoCaixaPage() {
   }
 
   configurarPeriodoFluxo();
+
+  function atualizarTextoContasFluxo() {
+  var texto = document.getElementById('textoContasFluxo');
+  var lista = document.getElementById('listaContas');
+  if (!texto || !lista) return;
+
+  var marcadas = Array.from(
+    lista.querySelectorAll('input[type="checkbox"]:checked')
+  );
+
+  var nomes = marcadas.map(function (input) {
+    var rotulo = input.labels && input.labels[0];
+    return rotulo
+      ? rotulo.textContent.trim().replace(/\s+/g, ' ')
+      : input.value;
+  });
+
+  texto.textContent = nomes.length === 0
+    ? 'Selecionar contas'
+    : nomes.length === 1
+      ? nomes[0]
+      : nomes.length + ' contas selecionadas';
+
+  texto.title = nomes.join(', ');
+}
+
+document.getElementById('listaContas')
+  .addEventListener('change', atualizarTextoContasFluxo);
+
+new MutationObserver(atualizarTextoContasFluxo).observe(
+  document.getElementById('listaContas'),
+  { childList: true, subtree: true }
+);
 
   function montarListaContas() {
     var lista = document.getElementById('listaContas');
