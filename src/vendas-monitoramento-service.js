@@ -166,6 +166,50 @@ const filtroVendedoresCadastrados =
     'ORDER BY ITE.CODPROD'
   ].join('\n');
 
+    const sqlDevolucoes = [
+    'SELECT',
+    '  ABS(NVL(SUM(',
+    '    NVL(ITE.VLRTOT, 0)',
+    '    - NVL(ITE.VLRDESC, 0)',
+    '    + NVL(ITE.VLRSUBST, 0)',
+    '    + NVL(CAB.VLRDESTAQUE, 0) * CASE',
+    '        WHEN DEVBASE.BASE_RATEIO <> 0 THEN',
+    '          (NVL(ITE.VLRTOT, 0) - NVL(ITE.VLRDESC, 0))',
+    '          / DEVBASE.BASE_RATEIO',
+    '        ELSE 1 / DEVBASE.QTD_ITENS',
+    '      END',
+    '  ), 0)) AS VALOR,',
+    '  NVL(SUM(CASE',
+    "    WHEN UPPER(TRIM(NVL(ITE.CODVOL, PRO.CODVOL))) IN ('CX', 'CAIXA') THEN ABS(NVL(ITE.QTDNEG, 0))",
+    '    WHEN NVL(PRO.MULTIPVENDA, 0) > 0 THEN ABS(NVL(ITE.QTDNEG, 0)) / PRO.MULTIPVENDA',
+    '    ELSE ABS(NVL(ITE.QTDNEG, 0))',
+    '  END), 0) AS CAIXAS,',
+    '  NVL(SUM(CASE WHEN CAB.CODTIPOPER = 1202 THEN NVL(ITE.VLRTOT, 0) ELSE 0 END), 0) AS ITENS_1202,',
+    '  NVL(SUM(CASE WHEN CAB.CODTIPOPER = 1202 THEN NVL(ITE.VLRDESC, 0) ELSE 0 END), 0) AS DESCONTOS_1202,',
+    '  NVL(SUM(CASE WHEN CAB.CODTIPOPER = 1202 THEN NVL(ITE.VLRSUBST, 0) ELSE 0 END), 0) AS ST_1202,',
+    '  NVL(SUM(CASE WHEN CAB.CODTIPOPER = 1203 THEN NVL(ITE.VLRTOT, 0) ELSE 0 END), 0) AS ITENS_1203,',
+    '  NVL(SUM(CASE WHEN CAB.CODTIPOPER = 1203 THEN NVL(ITE.VLRDESC, 0) ELSE 0 END), 0) AS DESCONTOS_1203,',
+    '  NVL(SUM(CASE WHEN CAB.CODTIPOPER = 1203 THEN NVL(ITE.VLRSUBST, 0) ELSE 0 END), 0) AS ST_1203',
+    'FROM TGFCAB CAB',
+    'INNER JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA',
+    'INNER JOIN TGFPRO PRO ON PRO.CODPROD = ITE.CODPROD',
+    'INNER JOIN (',
+    '  SELECT',
+    '    NUNOTA,',
+    '    SUM(NVL(VLRTOT, 0) - NVL(VLRDESC, 0)) AS BASE_RATEIO,',
+    '    COUNT(*) AS QTD_ITENS',
+    '  FROM TGFITE',
+    '  GROUP BY NUNOTA',
+    ') DEVBASE ON DEVBASE.NUNOTA = CAB.NUNOTA',
+    "WHERE CAB.DTNEG >= TO_DATE('" + inicio + "', 'YYYY-MM-DD')",
+    "  AND CAB.DTNEG < TO_DATE('" + fim + "', 'YYYY-MM-DD') + 1",
+    "  AND CAB.TIPMOV = 'D'",
+    "  AND CAB.STATUSNOTA = 'L'",
+    '  AND CAB.CODTIPOPER IN (1202, 1203)',
+    filtroCabVendedoresCadastrados,
+    filtroVendedor
+  ].filter(Boolean).join('\n');
+
       const resultados = await Promise.all([
     executarConsultaSankhya(token, sqlVendedores),
 
