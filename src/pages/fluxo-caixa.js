@@ -552,7 +552,7 @@ export function fluxoCaixaPage() {
     </label>
 
     <label class="opcao-caixa indisponivel">
-      <input id="fluxoCarencia" type="checkbox" checked disabled>
+         <input id="fluxoCarencia" type="checkbox" disabled>
       Carência
     </label>
 
@@ -865,7 +865,13 @@ document.getElementById('consultarDiarioFluxo')
         buscarJsonDiarioFluxo(
           '/api/fluxo-caixa/movimentos-diarios',
           consulta
-        )
+        ),
+        buscarJsonDiarioFluxo(
+          '/api/fluxo-caixa/em-aberto',
+          consulta
+        ).catch(function () {
+          return null;
+        })
       ]);
 
       if (revisaoConsulta !== revisaoDiarioFluxo) {
@@ -876,6 +882,30 @@ document.getElementById('consultarDiarioFluxo')
 
       var saldos = respostas[0];
       var diario = respostas[1];
+      var aberto = respostas[2];
+      var contasPedidas = parametros.get('contas').split(',');
+      var chavesPrevistas = new Set();
+
+      var abertoValido = aberto &&
+        aberto.inicio === parametros.get('inicio') &&
+        aberto.fim === parametros.get('fim') &&
+        aberto.unidadeValores === 'centavos' &&
+        Array.isArray(aberto.previstos) &&
+        aberto.previstos.every(function (p) {
+          if (!p) return false;
+          var chave = p.contaId + ':' + p.data;
+          if (
+            !contasPedidas.includes(p.contaId) ||
+            !/^\d{4}-\d{2}-\d{2}$/.test(p.data) ||
+            p.data < aberto.inicio || p.data > aberto.fim ||
+            !Number.isSafeInteger(p.titulos) || p.titulos <= 0 ||
+            !Number.isSafeInteger(p.receberCentavos) ||
+            !Number.isSafeInteger(p.pagarCentavos) ||
+            chavesPrevistas.has(chave)
+          ) return false;
+          chavesPrevistas.add(chave);
+          return true;
+        });
 
       if (
         !Array.isArray(saldos.contas) ||
@@ -1050,6 +1080,58 @@ document.getElementById('consultarDiarioFluxo')
           aviso.textContent =
             'Nenhum movimento bancário encontrado para esta conta no período.';
           fragmento.appendChild(aviso);
+        }
+                var tituloAberto = document.createElement('h3');
+        tituloAberto.textContent = 'Em aberto por vencimento';
+        fragmento.appendChild(tituloAberto);
+
+        if (!abertoValido) {
+          var falhaAberto = document.createElement('p');
+          falhaAberto.textContent = 'Não foi possível consultar os títulos em aberto.';
+          fragmento.appendChild(falhaAberto);
+        } else {
+          var caixaAberto = document.createElement('div');
+          caixaAberto.className = 'tabela-fluxo-container';
+
+          var tabelaAberto = document.createElement('table');
+          tabelaAberto.className = 'tabela-fluxo';
+          tabelaAberto.setAttribute('aria-label', 'Em aberto — ' + conta.descricao);
+
+          var topoAberto = tabelaAberto.createTHead().insertRow();
+          ['Vencimento', 'Títulos', 'A receber', 'A pagar'].forEach(function (nome) {
+            var th = document.createElement('th');
+            th.scope = 'col';
+            th.textContent = nome;
+            topoAberto.appendChild(th);
+          });
+
+          var corpoAberto = tabelaAberto.createTBody();
+          var qtdAberta = 0;
+          var receber = 0;
+          var pagar = 0;
+
+          aberto.previstos
+            .filter(function (p) { return p.contaId === conta.id; })
+            .sort(function (a, b) { return a.data.localeCompare(b.data); })
+            .forEach(function (p) {
+              qtdAberta = somar(qtdAberta, p.titulos);
+              receber = somar(receber, p.receberCentavos);
+              pagar = somar(pagar, p.pagarCentavos);
+
+              inserirLinha(corpoAberto, [
+                p.data.split('-').reverse().join('/'),
+                p.titulos,
+                dinheiro(p.receberCentavos),
+                dinheiro(p.pagarCentavos)
+              ]);
+            });
+
+          inserirLinha(tabelaAberto.createTFoot(), [
+            'Total em aberto', qtdAberta, dinheiro(receber), dinheiro(pagar)
+          ], 'linha-saldo');
+
+          caixaAberto.appendChild(tabelaAberto);
+          fragmento.appendChild(caixaAberto);
         }
       });
 
