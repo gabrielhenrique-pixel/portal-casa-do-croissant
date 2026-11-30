@@ -541,10 +541,10 @@ export function fluxoCaixaPage() {
   </div>
 
   <div class="opcoes-caixa">
-    <label class="opcao-caixa indisponivel">
-      <input id="fluxoProvisoes" type="checkbox" disabled>
-      Provisões
-    </label>
+      <label class="opcao-caixa">
+        <input id="fluxoProvisoes" type="checkbox">
+        Provisões
+      </label>
 
     <label class="opcao-caixa indisponivel">
       <input id="fluxoBaixados" type="checkbox" checked disabled>
@@ -796,7 +796,8 @@ document.getElementById('estadoDiarioFluxo').textContent = '';
   'fluxoInicio',
   'fluxoFim',
   'fluxoConciliado',
-  'fluxoCarencia'
+  'fluxoCarencia',
+  'fluxoProvisões'
 ].forEach(function (id) {
   document.getElementById(id)
     .addEventListener('input', invalidarDiarioFluxo);
@@ -856,6 +857,10 @@ document.getElementById('consultarDiarioFluxo')
       var usarFloat = document.getElementById('fluxoCarencia').checked;
       var parametrosAberto = new URLSearchParams(consulta);
        parametrosAberto.set('carencia', usarFloat ? '1' : '0');
+             parametrosAberto.set(
+        'provisoes',
+        document.getElementById('fluxoProvisoes').checked ? '1' : '0'
+      );
 
       consultandoDiarioFluxo = true;
       botao.disabled = true;
