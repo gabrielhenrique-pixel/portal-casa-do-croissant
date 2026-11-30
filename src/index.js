@@ -1232,12 +1232,25 @@ if (url.pathname === '/api/devolucoes' && request.method === 'GET') {
     }
 
     const emAberto = url.pathname === '/api/fluxo-caixa/em-aberto';
+    const usarFloat = emAberto && url.searchParams.get('carencia') === '1';
 
     const movimentos = await consultarMovimentosDiariosSankhya(
       env,
       filtros,
-      emAberto
+      usarFloat ? 'previsao' : emAberto
     );
+
+    if (usarFloat) {
+      return json({
+        sucesso: true,
+        origem: 'sankhya',
+        inicio: filtros.inicio,
+        fim: filtros.fim,
+        considerarCarencia: true,
+        unidadeValores: 'centavos',
+        previsoes: movimentos
+      }, 200, headers);
+    }
 
     if (emAberto) {
       return json({
