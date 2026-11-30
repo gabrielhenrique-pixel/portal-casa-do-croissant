@@ -797,7 +797,7 @@ document.getElementById('estadoDiarioFluxo').textContent = '';
   'fluxoFim',
   'fluxoConciliado',
   'fluxoCarencia',
-  'fluxoProvisões'
+  'fluxoProvisoes'
 ].forEach(function (id) {
   document.getElementById(id)
     .addEventListener('input', invalidarDiarioFluxo);
