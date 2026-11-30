@@ -505,6 +505,88 @@ export function fluxoCaixaPage() {
     grid-template-columns: 1fr;
   }
 }
+
+.filtros-caixa .barra-filtros-caixa {
+  display: grid;
+  grid-template-columns: minmax(145px, 185px) minmax(145px, 185px)
+                         minmax(170px, 240px) auto;
+  align-items: end;
+  justify-content: start;
+  gap: 12px;
+}
+
+.barra-filtros-caixa .contas-caixa {
+  position: relative;
+  min-width: 0;
+  margin: 0;
+  overflow: visible;
+  border: 0;
+}
+
+.barra-filtros-caixa .contas-caixa > summary {
+  box-sizing: border-box;
+  height: 44px;
+  padding: 11px 14px;
+  border: 1px solid #cbd8e3;
+  border-radius: 9px;
+  background: #fff;
+  color: #173f59;
+  cursor: pointer;
+}
+
+.barra-filtros-caixa .contas-caixa > summary:focus-visible {
+  outline: 2px solid #2d739c;
+  outline-offset: 2px;
+}
+
+.barra-filtros-caixa .conteudo-contas-caixa {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 6px);
+  left: 0;
+  width: min(420px, 85vw);
+  max-height: 55vh;
+  overflow: auto;
+  box-sizing: border-box;
+  background: #fff;
+  border: 1px solid #cbd8e3;
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgb(20 55 80 / 14%);
+}
+
+.barra-filtros-caixa .botao-consultar-caixa {
+  grid-column: auto;
+  justify-self: start;
+  height: 44px;
+  min-width: 110px;
+}
+
+.filtros-caixa .opcoes-caixa {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid #e1e9ef;
+}
+
+@media (max-width: 760px) {
+  .filtros-caixa .barra-filtros-caixa {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .barra-filtros-caixa .botao-consultar-caixa {
+    justify-self: stretch;
+    min-width: 0;
+  }
+}
+
+@media (max-width: 480px) {
+  .barra-filtros-caixa .conteudo-contas-caixa {
+    width: min(320px, 78vw);
+  }
+}
     
   </style>
 </head>
@@ -530,6 +612,27 @@ export function fluxoCaixaPage() {
       <label for="fluxoFim">Data final</label>
       <input id="fluxoFim" type="date" required>
     </div>
+
+      <details class="contas-caixa"
+    <summary>Contas e caixas</summary>
+
+    <div class="conteudo-contas-caixa">
+      <div class="acoes-contas-caixa">
+        <button id="recarregarContas" type="button">
+          Atualizar contas
+        </button>
+      </div>
+
+      <p id="estadoContas" role="status" aria-live="polite">
+        Carregando contas...
+      </p>
+
+      <fieldset id="seletorContas" disabled>
+        <legend>Selecionar contas</legend>
+        <div id="listaContas"></div>
+      </fieldset>
+    </div>
+  </details>
 
     <button
       id="consultarDiarioFluxo"
@@ -561,28 +664,7 @@ export function fluxoCaixaPage() {
       Saldo inicial conciliado
     </label>
   </div>
-
-  <details class="contas-caixa" open>
-    <summary>Contas e caixas</summary>
-
-    <div class="conteudo-contas-caixa">
-      <div class="acoes-contas-caixa">
-        <button id="recarregarContas" type="button">
-          Atualizar contas
-        </button>
-      </div>
-
-      <p id="estadoContas" role="status" aria-live="polite">
-        Carregando contas...
-      </p>
-
-      <fieldset id="seletorContas" disabled>
-        <legend>Selecionar contas</legend>
-        <div id="listaContas"></div>
-      </fieldset>
-    </div>
-  </details>
-
+  
   <p
     id="estadoDiarioFluxo"
     class="mensagem-caixa"
