@@ -133,14 +133,7 @@ const filtroVendedoresCadastrados =
   'ORDER BY APELIDO'
 ].join('\n');
 
-    const sqlPedidosAFaturar = [
-    'SELECT',
-    '  NVL(SUM(NVL(ITE.VLRTOT, 0) - NVL(ITE.VLRDESC, 0) + NVL(ITE.VLRSUBST, 0)), 0) AS VALOR,',
-    '  NVL(SUM(CASE',
-    "    WHEN UPPER(TRIM(ITE.CODVOL)) IN ('CX', 'CAIXA') THEN NVL(ITE.QTDNEG, 0)",
-    '    WHEN NVL(PRO.MULTIPVENDA, 0) > 0 THEN NVL(ITE.QTDNEG, 0) / PRO.MULTIPVENDA',
-    '    ELSE 0',
-    '  END), 0) AS CAIXAS',
+  const basePedidosAFaturar = [
     'FROM TGFCAB CAB',
     'INNER JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA',
     'INNER JOIN TGFPRO PRO ON PRO.CODPROD = ITE.CODPROD',
@@ -150,53 +143,28 @@ const filtroVendedoresCadastrados =
     "  AND CAB.DTNEG < TO_DATE('" + fim + "', 'YYYY-MM-DD') + 1",
     "  AND CAB.PENDENTE = 'S'",
     "  AND UPPER(TRIM(TOP.DESCROPER)) = 'PEDIDO DE VENDA'",
-     filtroCabVendedoresCadastrados,
-     filtroVendedor
-    ].filter(Boolean).join('\n');
-
-  const sqlDevolucoes = [
-    'SELECT',
-        '  ABS(NVL(SUM(',
-    '    NVL(ITE.VLRTOT, 0)',
-    '    - NVL(ITE.VLRDESC, 0)',
-    '    + NVL(ITE.VLRSUBST, 0)',
-    '    + NVL(CAB.VLRDESTAQUE, 0) * CASE',
-    '        WHEN DEVBASE.BASE_RATEIO <> 0 THEN',
-    '          (NVL(ITE.VLRTOT, 0) - NVL(ITE.VLRDESC, 0))',
-    '          / DEVBASE.BASE_RATEIO',
-    '        ELSE 1 / DEVBASE.QTD_ITENS',
-    '      END',
-    '  ), 0)) AS VALOR,',
-    '  NVL(SUM(CASE',
-    "    WHEN UPPER(TRIM(NVL(ITE.CODVOL, PRO.CODVOL))) IN ('CX', 'CAIXA') THEN ABS(NVL(ITE.QTDNEG, 0))",
-    '    WHEN NVL(PRO.MULTIPVENDA, 0) > 0 THEN ABS(NVL(ITE.QTDNEG, 0)) / PRO.MULTIPVENDA',
-    '    ELSE ABS(NVL(ITE.QTDNEG, 0))',
-        '  END), 0) AS CAIXAS,',
-    '  NVL(SUM(CASE WHEN CAB.CODTIPOPER = 1202 THEN NVL(ITE.VLRTOT, 0) ELSE 0 END), 0) AS ITENS_1202,',
-    '  NVL(SUM(CASE WHEN CAB.CODTIPOPER = 1202 THEN NVL(ITE.VLRDESC, 0) ELSE 0 END), 0) AS DESCONTOS_1202,',
-    '  NVL(SUM(CASE WHEN CAB.CODTIPOPER = 1202 THEN NVL(ITE.VLRSUBST, 0) ELSE 0 END), 0) AS ST_1202,',
-    '  NVL(SUM(CASE WHEN CAB.CODTIPOPER = 1203 THEN NVL(ITE.VLRTOT, 0) ELSE 0 END), 0) AS ITENS_1203,',
-    '  NVL(SUM(CASE WHEN CAB.CODTIPOPER = 1203 THEN NVL(ITE.VLRDESC, 0) ELSE 0 END), 0) AS DESCONTOS_1203,',
-    '  NVL(SUM(CASE WHEN CAB.CODTIPOPER = 1203 THEN NVL(ITE.VLRSUBST, 0) ELSE 0 END), 0) AS ST_1203',
-        'FROM TGFCAB CAB',
-    'INNER JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA',
-    'INNER JOIN TGFPRO PRO ON PRO.CODPROD = ITE.CODPROD',
-    'INNER JOIN (',
-    '  SELECT',
-    '    NUNOTA,',
-    '    SUM(NVL(VLRTOT, 0) - NVL(VLRDESC, 0)) AS BASE_RATEIO,',
-    '    COUNT(*) AS QTD_ITENS',
-    '  FROM TGFITE',
-    '  GROUP BY NUNOTA',
-    ') DEVBASE ON DEVBASE.NUNOTA = CAB.NUNOTA',
-    "WHERE CAB.DTNEG >= TO_DATE('" + inicio + "', 'YYYY-MM-DD')",
-    "  AND CAB.DTNEG < TO_DATE('" + fim + "', 'YYYY-MM-DD') + 1",
-    "  AND CAB.TIPMOV = 'D'",
-    "  AND CAB.STATUSNOTA = 'L'",
-    '  AND CAB.CODTIPOPER IN (1202, 1203)',
-       filtroCabVendedoresCadastrados,
-       filtroVendedor
+    filtroCabVendedoresCadastrados,
+    filtroVendedor
   ].filter(Boolean).join('\n');
+
+  const valorItemPedido =
+    'NVL(ITE.VLRTOT, 0) - NVL(ITE.VLRDESC, 0) + NVL(ITE.VLRSUBST, 0)';
+
+  const sqlPedidosAFaturar = [
+    'SELECT NVL(SUM(' + valorItemPedido + '), 0) AS VALOR',
+    basePedidosAFaturar
+  ].join('\n');
+
+  const sqlPedidosPorProduto = [
+    'SELECT ITE.CODPROD,',
+    "       UPPER(TRIM(PRO.CODVOL)) AS UNIDADE_BASE,",
+    '       SUM(NVL(ITE.QTDNEG, 0)) AS QUANTIDADE,',
+    '       SUM(' + valorItemPedido + ') AS VALOR,',
+    '       COUNT(*) OVER () AS TOTAL_GRUPOS',
+    basePedidosAFaturar,
+    'GROUP BY ITE.CODPROD, UPPER(TRIM(PRO.CODVOL))',
+    'ORDER BY ITE.CODPROD'
+  ].join('\n');
 
       const resultados = await Promise.all([
     executarConsultaSankhya(token, sqlVendedores),
@@ -215,7 +183,7 @@ const filtroVendedoresCadastrados =
       vendedorSelecionado,
       codigosVendedoresCadastrados
     ),
-        executarConsultaSankhya(token, sqlPedidosAFaturar),
+        executarConsultaSankhya(token, sqlPedidosPorProduto),
         executarConsultaSankhya(token, sqlDevolucoes)
   ]);
 
@@ -261,13 +229,64 @@ const linhasVendedores = resultados[0];
   const metasVendedores = resultados[2];
   const metaEmpresa = numero(resultados[3]);
   const gruposCaixas = resultados[4];
-  const linhaPedidosAFaturar = resultados[5][0] || [];
+  const linhasPedidos = resultados[5];
   const linhaDevolucoes = resultados[6][0] || [];
 
+  if (!Array.isArray(linhasPedidos) || linhasPedidos.some(
+    linha => Number(linha[4]) !== linhasPedidos.length
+  )) {
+    throw new Error('A consulta de pedidos a faturar retornou dados incompletos.');
+  }
+
+  const cadastroConversoes = await env.DB.prepare(`
+    SELECT codigo_produto, pacotes_por_caixa
+    FROM produtos_painel_config
+    WHERE pacotes_por_caixa > 0
+  `).all();
+
+  const fatoresPorProduto = new Map(
+    cadastroConversoes.results.map(item => [
+      String(item.codigo_produto).trim(),
+      Number(item.pacotes_por_caixa)
+    ])
+  );
+
+  let valorPedidos = 0;
+  let caixasPedidos = 0;
+  const produtosSemConversao = new Set();
+
+  for (const linha of linhasPedidos) {
+    const codigo = String(linha[0]).trim();
+    const unidadeBase = String(linha[1] || '').trim().toUpperCase();
+    const quantidade = numero(linha[2]);
+
+    // O valor em reais não depende do cadastro de conversão.
+    valorPedidos += numero(linha[3]);
+
+    if (quantidade === 0) continue;
+
+    if (['CX', 'CAIXA'].includes(unidadeBase)) {
+      caixasPedidos += quantidade;
+      continue;
+    }
+
+    const fator = fatoresPorProduto.get(codigo);
+
+    if (
+      ['PA', 'PCT', 'PAC', 'PACOTE'].includes(unidadeBase) &&
+      Number.isSafeInteger(fator) && fator > 0
+    ) {
+      caixasPedidos += quantidade / fator;
+    } else {
+      produtosSemConversao.add(codigo);
+    }
+  }
+
   const pedidosAFaturar = {
-    valor: numero(linhaPedidosAFaturar[0]),
-    caixas: numero(linhaPedidosAFaturar[1])
-};
+    valor: Math.round(valorPedidos * 100) / 100,
+    caixas: produtosSemConversao.size ? null : caixasPedidos,
+    produtosSemConversao: [...produtosSemConversao]
+  };
 
 const devolucoes = {
   valor: numero(linhaDevolucoes[0]),
