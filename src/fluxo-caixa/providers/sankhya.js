@@ -428,3 +428,90 @@ export async function consultarMovimentosDiariosSankhya(env, filtros, emAberto =
     };
   });
 }
+
+export async function consultarBaixadosDiariosSankhya(env, filtros) {
+  if (
+    !filtros ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(filtros.inicio) ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(filtros.fim) ||
+    filtros.inicio > filtros.fim ||
+    !Array.isArray(filtros.contas) ||
+    filtros.contas.length === 0 ||
+    filtros.contas.some(id =>
+      typeof id !== 'string' ||
+      !/^[1-9]\d*$/.test(id) ||
+      !Number.isSafeInteger(Number(id))
+    )
+  ) {
+    throw new Error('Filtros inválidos para consultar títulos baixados.');
+  }
+
+  const contas = [...new Set(filtros.contas)];
+  const token = await obterTokenSankhya(env);
+
+  const sql = `
+    SELECT
+      M.CODCTABCOINT AS CONTA,
+      TO_CHAR(TRUNC(F.DHBAIXA), 'YYYY-MM-DD') AS DATA_BAIXA,
+      COUNT(*) AS TITULOS,
+      ROUND(SUM(CASE WHEN F.RECDESP = 1
+                     THEN NVL(F.VLRBAIXA, 0) ELSE 0 END) * 100) AS RECEBIDO,
+      ROUND(SUM(CASE WHEN F.RECDESP = -1
+                     THEN NVL(F.VLRBAIXA, 0) ELSE 0 END) * 100) AS PAGO,
+      COUNT(*) OVER () AS TOTAL_GRUPOS
+    FROM TGFFIN F
+    INNER JOIN TGFMBC M ON M.NUBCO = F.NUBCO
+    WHERE F.CODEMP = 1
+      AND M.CODCTABCOINT IN (${contas.join(',')})
+      AND F.PROVISAO = 'N'
+      AND F.RECDESP IN (1, -1)
+      AND F.DHBAIXA >= DATE '${filtros.inicio}'
+      AND F.DHBAIXA < DATE '${filtros.fim}' + 1
+    GROUP BY M.CODCTABCOINT, TRUNC(F.DHBAIXA)
+    ORDER BY TRUNC(F.DHBAIXA), M.CODCTABCOINT
+  `;
+
+  const linhas = await executarConsultaSankhya(token, sql);
+
+  if (!Array.isArray(linhas)) {
+    throw new Error('Resposta inválida na consulta de títulos baixados.');
+  }
+
+  function inteiro(valor) {
+    if (valor == null || String(valor).trim() === '') {
+      throw new Error('Campo vazio na consulta de títulos baixados.');
+    }
+    const n = Number(valor);
+    if (!Number.isSafeInteger(n)) {
+      throw new Error('Valor inválido na consulta de títulos baixados.');
+    }
+    return n;
+  }
+
+  const chaves = new Set();
+
+  return linhas.map(function (linha) {
+    const contaId = String(linha[0] ?? '').trim();
+    const data = String(linha[1] ?? '').trim();
+    const titulos = inteiro(linha[2]);
+    const recebidoCentavos = inteiro(linha[3]);
+    const pagoCentavos = inteiro(linha[4]);
+    const liquidoCentavos = recebidoCentavos - pagoCentavos;
+    const chave = contaId + ':' + data;
+
+    if (
+      inteiro(linha[5]) !== linhas.length ||
+      !contas.includes(contaId) ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(data) ||
+      data < filtros.inicio || data > filtros.fim ||
+      titulos <= 0 ||
+      !Number.isSafeInteger(liquidoCentavos) ||
+      chaves.has(chave)
+    ) {
+      throw new Error('Resultado incompleto ou duplicado nas baixas.');
+    }
+
+    chaves.add(chave);
+    return { contaId, data, titulos, recebidoCentavos, pagoCentavos, liquidoCentavos };
+  });
+}
