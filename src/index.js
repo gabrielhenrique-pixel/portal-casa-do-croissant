@@ -1169,7 +1169,10 @@ if (url.pathname === '/api/devolucoes' && request.method === 'GET') {
   return listarVendasRentabilidadeSankhya(request, env);
 }
 
-      if (url.pathname === '/api/fluxo-caixa/movimentos-diarios') {
+      if (
+  url.pathname === '/api/fluxo-caixa/movimentos-diarios' ||
+  url.pathname === '/api/fluxo-caixa/em-aberto'
+) {
   const headers = {
     'Cache-Control': 'no-store'
   };
@@ -1228,10 +1231,32 @@ if (url.pathname === '/api/devolucoes' && request.method === 'GET') {
       }, 400, headers);
     }
 
+    const emAberto = url.pathname === '/api/fluxo-caixa/em-aberto';
+
     const movimentos = await consultarMovimentosDiariosSankhya(
       env,
-      filtros
+      filtros,
+      emAberto
     );
+
+    if (emAberto) {
+      return json({
+        sucesso: true,
+        origem: 'sankhya',
+        inicio: filtros.inicio,
+        fim: filtros.fim,
+        unidadeValores: 'centavos',
+        previstos: movimentos.map(function (item) {
+          return {
+            contaId: item.contaId,
+            data: item.data,
+            titulos: item.quantidadeMovimentos,
+            receberCentavos: item.entradasCentavos,
+            pagarCentavos: item.saidasCentavos
+          };
+        })
+      }, 200, headers);
+    }
 
     const totaisPorConta = new Map();
 
