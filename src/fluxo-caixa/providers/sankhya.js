@@ -173,7 +173,7 @@ export async function consultarSaldoInicialSankhya(env, filtros) {
   });
 }
 
-export async function consultarMovimentosDiariosSankhya(env, filtros) {
+export async function consultarMovimentosDiariosSankhya(env, filtros, emAberto = false) {
   if (
     !filtros ||
     !/^\d{4}-\d{2}-\d{2}$/.test(filtros.inicio) ||
@@ -232,7 +232,42 @@ export async function consultarMovimentosDiariosSankhya(env, filtros) {
     '  MBC.CODCTABCOINT'
   ].join(String.fromCharCode(10));
 
-  const linhas = await executarConsultaSankhya(token, sql);
+    const sqlEmAberto = `
+    SELECT
+      X.CONTA,
+      TO_CHAR(X.DIA, 'YYYY-MM-DD') AS DATA,
+      COUNT(*) AS QUANTIDADE,
+      ROUND(SUM(CASE WHEN X.TIPO = 1  THEN X.LIQUIDO ELSE 0 END) * 100)
+        AS ENTRADAS_CENTAVOS,
+      ROUND(SUM(CASE WHEN X.TIPO = -1 THEN X.LIQUIDO ELSE 0 END) * 100)
+        AS SAIDAS_CENTAVOS,
+      COUNT(*) OVER () AS TOTAL_REGISTROS
+    FROM (
+      SELECT
+        F.CODCTABCOINT AS CONTA,
+        TRUNC(F.DTVENC) AS DIA,
+        F.RECDESP AS TIPO,
+        NVL(F.VLRDESDOB, 0) - NVL(F.VLRDESC, 0)
+          + CASE WHEN F.TIPJURO = '1' THEN NVL(F.VLRJURO, 0) ELSE 0 END
+          + CASE WHEN F.TIPMULTA = '1' THEN NVL(F.VLRMULTA, 0) ELSE 0 END
+          AS LIQUIDO
+      FROM TGFFIN F
+      WHERE F.CODEMP = 1
+        AND F.CODCTABCOINT IN (${contas.join(',')})
+        AND F.RECDESP IN (1, -1)
+        AND F.PROVISAO = 'N'
+        AND F.DHBAIXA IS NULL
+        AND F.DTVENC >= DATE '${filtros.inicio}'
+        AND F.DTVENC < DATE '${filtros.fim}' + 1
+    ) X
+    GROUP BY X.CONTA, X.DIA
+    ORDER BY X.DIA, X.CONTA
+  `;
+
+  const linhas = await executarConsultaSankhya(
+    token,
+    emAberto ? sqlEmAberto : sql
+  );
 
   if (!Array.isArray(linhas)) {
     throw new Error('Resposta inválida na consulta de movimentos.');
