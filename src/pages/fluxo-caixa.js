@@ -7,7 +7,7 @@ export function fluxoCaixaPage() {
   <title>Fluxo de Caixa | Casa do Croissant</title>
   <style>
     * {
-      box-sizing: border-box;
+      box-sizing: border-box;  <label class="opcao-caixa">
     }
 
     body {
