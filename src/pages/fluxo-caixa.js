@@ -546,10 +546,10 @@ export function fluxoCaixaPage() {
         Provisões
       </label>
 
-    <label class="opcao-caixa indisponivel">
-      <input id="fluxoBaixados" type="checkbox" checked disabled>
-      Títulos baixados
-    </label>
+      <label class="opcao-caixa">
+        <input id="fluxoBaixados" type="checkbox">
+        Mostrar títulos baixados
+      </label>
 
       <label class="opcao-caixa">
         <input id="fluxoCarencia" type="checkbox">
@@ -796,8 +796,9 @@ document.getElementById('estadoDiarioFluxo').textContent = '';
   'fluxoInicio',
   'fluxoFim',
   'fluxoConciliado',
-  'fluxoCarencia',
-  'fluxoProvisoes'
+    'fluxoCarencia',
+    'fluxoProvisoes',
+    'fluxoBaixados'
 ].forEach(function (id) {
   document.getElementById(id)
     .addEventListener('input', invalidarDiarioFluxo);
@@ -865,7 +866,8 @@ document.getElementById('consultarDiarioFluxo')
       consultandoDiarioFluxo = true;
       botao.disabled = true;
       estado.textContent = 'Consultando saldos e movimentos...';
-
+      
+      var mostrarBaixados = document.getElementById('fluxoBaixados').checked;
       var respostas = await Promise.all([
         buscarJsonDiarioFluxo(
           '/api/fluxo-caixa/saldo-inicial',
@@ -880,7 +882,11 @@ document.getElementById('consultarDiarioFluxo')
           parametrosAberto.toString()
         ).catch(function () {
           return null;
-        })
+        }),
+        mostrarBaixados
+          ? buscarJsonDiarioFluxo('/api/fluxo-caixa/baixados', consulta)
+              .catch(function () { return null; })
+          : Promise.resolve(null)
       ]);
 
       if (revisaoConsulta !== revisaoDiarioFluxo) {
@@ -1132,6 +1138,90 @@ document.getElementById('consultarDiarioFluxo')
 
         container.appendChild(tabela);
         fragmento.appendChild(container);
+
+             if (mostrarBaixados) {
+          var tituloBaixas = document.createElement('h3');
+          tituloBaixas.textContent = 'Títulos baixados por data da baixa';
+          fragmento.appendChild(tituloBaixas);
+
+          var respBaixas = respostas[3];
+          var chavesBaixas = new Set();
+          var baixasValidas = respBaixas &&
+            respBaixas.inicio === parametros.get('inicio') &&
+            respBaixas.fim === parametros.get('fim') &&
+            respBaixas.unidadeValores === 'centavos' &&
+            Array.isArray(respBaixas.baixados) &&
+            respBaixas.baixados.every(function (b) {
+              if (!b || !idsEsperados.has(b.contaId) ||
+                  !/^\d{4}-\d{2}-\d{2}$/.test(b.data) ||
+                  b.data < respBaixas.inicio || b.data > respBaixas.fim ||
+                  !Number.isSafeInteger(b.titulos) || b.titulos <= 0 ||
+                  !Number.isSafeInteger(b.recebidoCentavos) ||
+                  !Number.isSafeInteger(b.pagoCentavos) ||
+                  !Number.isSafeInteger(b.liquidoCentavos) ||
+                  b.recebidoCentavos - b.pagoCentavos !== b.liquidoCentavos) {
+                return false;
+              }
+              var chave = b.contaId + ':' + b.data;
+              if (chavesBaixas.has(chave)) return false;
+              chavesBaixas.add(chave);
+              return true;
+            });
+
+          if (!baixasValidas) {
+            var avisoBaixas = document.createElement('p');
+            avisoBaixas.textContent = 'Não foi possível consultar os títulos baixados.';
+            fragmento.appendChild(avisoBaixas);
+          } else {
+            var caixaBaixas = document.createElement('div');
+            caixaBaixas.className = 'tabela-fluxo-container';
+
+            var tabelaBaixas = document.createElement('table');
+            tabelaBaixas.className = 'tabela-fluxo';
+            tabelaBaixas.setAttribute('aria-label', 'Títulos baixados — ' + conta.descricao);
+
+            var topoBaixas = tabelaBaixas.createTHead().insertRow();
+            ['Data da baixa', 'Títulos', 'Recebido', 'Pago', 'Líquido'].forEach(function (nome) {
+              var th = document.createElement('th');
+              th.scope = 'col';
+              th.textContent = nome;
+              topoBaixas.appendChild(th);
+            });
+
+            var corpoBaixas = tabelaBaixas.createTBody();
+            var qtdBaixas = 0;
+            var recebidoBaixas = 0;
+            var pagoBaixas = 0;
+
+            respBaixas.baixados
+              .filter(function (b) { return b.contaId === conta.id; })
+              .sort(function (a, b) { return a.data.localeCompare(b.data); })
+              .forEach(function (b) {
+                qtdBaixas = somar(qtdBaixas, b.titulos);
+                recebidoBaixas = somar(recebidoBaixas, b.recebidoCentavos);
+                pagoBaixas = somar(pagoBaixas, b.pagoCentavos);
+
+                inserirLinha(corpoBaixas, [
+                  b.data.split('-').reverse().join('/'),
+                  b.titulos,
+                  dinheiro(b.recebidoCentavos),
+                  dinheiro(b.pagoCentavos),
+                  dinheiro(b.liquidoCentavos)
+                ]);
+              });
+
+            inserirLinha(tabelaBaixas.createTFoot(), [
+              'Total baixado',
+              qtdBaixas,
+              dinheiro(recebidoBaixas),
+              dinheiro(pagoBaixas),
+              dinheiro(somar(recebidoBaixas, -pagoBaixas))
+            ], 'linha-saldo');
+
+            caixaBaixas.appendChild(tabelaBaixas);
+            fragmento.appendChild(caixaBaixas);
+          }
+        }
 
         if (movimentosConta.length === 0) {
           var aviso = document.createElement('p');
