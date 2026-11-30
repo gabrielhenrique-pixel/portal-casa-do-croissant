@@ -232,6 +232,23 @@ export async function consultarMovimentosDiariosSankhya(env, filtros, emAberto =
     '  MBC.CODCTABCOINT'
   ].join(String.fromCharCode(10));
 
+    function sqlDataPrevistaFluxo() {
+    const base = 'TRUNC(F.DTVENC) + NVL(T.CARENCIA, 0)';
+    const diaSemana = `((${base}) - TRUNC((${base}), 'IW'))`;
+
+    return `
+      CASE
+        WHEN F.RECDESP = 1 THEN
+          (${base}) + CASE ${diaSemana}
+            WHEN 5 THEN 2
+            WHEN 6 THEN 1
+            ELSE 0
+          END
+        ELSE TRUNC(F.DTVENC)
+      END
+    `;
+  }
+
     const sqlEmAberto = `
     SELECT
       X.CONTA,
@@ -263,6 +280,80 @@ export async function consultarMovimentosDiariosSankhya(env, filtros, emAberto =
     GROUP BY X.CONTA, X.DIA
     ORDER BY X.DIA, X.CONTA
   `;
+
+  if (emAberto === 'previsao') {
+    const sqlPrevisao = `
+      SELECT
+        X.CONTA,
+        TO_CHAR(X.VENCIMENTO, 'YYYY-MM-DD') AS VENCIMENTO,
+        TO_CHAR(X.PREVISAO, 'YYYY-MM-DD') AS PREVISAO,
+        COUNT(*) AS TITULOS,
+        ROUND(SUM(CASE WHEN X.TIPO = 1
+                       THEN X.LIQUIDO ELSE 0 END) * 100) AS RECEBER,
+        ROUND(SUM(CASE WHEN X.TIPO = -1
+                       THEN X.LIQUIDO ELSE 0 END) * 100) AS PAGAR,
+        COUNT(*) OVER () AS TOTAL_LINHAS
+      FROM (
+        SELECT
+          F.CODCTABCOINT AS CONTA,
+          TRUNC(F.DTVENC) AS VENCIMENTO,
+          ${sqlDataPrevistaFluxo()} AS PREVISAO,
+          F.RECDESP AS TIPO,
+          NVL(F.VLRDESDOB, 0) - NVL(F.VLRDESC, 0)
+            + CASE WHEN F.TIPJURO = '1'
+                   THEN NVL(F.VLRJURO, 0) ELSE 0 END
+            + CASE WHEN F.TIPMULTA = '1'
+                   THEN NVL(F.VLRMULTA, 0) ELSE 0 END AS LIQUIDO
+        FROM TGFFIN F
+        LEFT JOIN TGFTIT T ON T.CODTIPTIT = F.CODTIPTIT
+        WHERE F.CODEMP = 1
+          AND F.CODCTABCOINT IN (${contas.join(',')})
+          AND F.RECDESP IN (1, -1)
+          AND F.PROVISAO = 'N'
+          AND F.DHBAIXA IS NULL
+          AND F.DTVENC >= DATE '${filtros.inicio}'
+          AND F.DTVENC < DATE '${filtros.fim}' + 1
+      ) X
+      GROUP BY X.CONTA, X.VENCIMENTO, X.PREVISAO
+      ORDER BY X.CONTA, X.VENCIMENTO, X.PREVISAO
+    `;
+
+    const registros = await executarConsultaSankhya(token, sqlPrevisao);
+
+    if (!Array.isArray(registros)) {
+      throw new Error('Resposta inválida na previsão de caixa.');
+    }
+
+    const chaves = new Set();
+
+    return registros.map(function (r) {
+      const contaId = String(r[0] ?? '').trim();
+      const vencimento = String(r[1] ?? '').trim();
+      const dataPrevista = String(r[2] ?? '').trim();
+      const titulos = lerInteiro(r[3]);
+      const receberCentavos = lerInteiro(r[4]);
+      const pagarCentavos = lerInteiro(r[5]);
+      const totalLinhas = lerInteiro(r[6]);
+      const chave = [contaId, vencimento, dataPrevista].join(':');
+
+      if (
+        totalLinhas !== registros.length ||
+        !contas.includes(contaId) ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(vencimento) ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(dataPrevista) ||
+        vencimento < filtros.inicio ||
+        vencimento > filtros.fim ||
+        titulos <= 0 ||
+        chaves.has(chave)
+      ) {
+        throw new Error('Registro incompleto ou duplicado na previsão.');
+      }
+
+      chaves.add(chave);
+      return { contaId, vencimento, dataPrevista, titulos,
+               receberCentavos, pagarCentavos };
+    });
+  }
 
   const linhas = await executarConsultaSankhya(
     token,
