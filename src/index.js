@@ -1525,7 +1525,10 @@ if (
   }, 200, headers);
 }
 
-      if (url.pathname === '/api/fluxo-caixa/contas') {
+      if (
+  url.pathname === '/api/fluxo-caixa/contas' ||
+  url.pathname === '/api/fluxo-caixa/omie/contas'
+) {
   const cabecalhos = {
     'Cache-Control': 'no-store'
   };
@@ -1556,7 +1559,69 @@ if (
     );
   }
 
+        
+
   try {
+    if (url.pathname === '/api/fluxo-caixa/omie/contas') {
+  const responder = (dados, status = 200) =>
+    Response.json(dados, {
+      status,
+      headers: { 'Cache-Control': 'no-store' }
+    });
+
+  if (!env.OMIE_APP_KEY || !env.OMIE_APP_SECRET) {
+    return responder({
+      sucesso: false,
+      erro: 'O portal não encontrou as credenciais do Omie neste ambiente.'
+    }, 503);
+  }
+
+  try {
+    const resposta = await fetch(
+      'https://app.omie.com.br/api/v1/geral/contacorrente/',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          call: 'ListarContasCorrentes',
+          app_key: env.OMIE_APP_KEY,
+          app_secret: env.OMIE_APP_SECRET,
+          param: [{ pagina: 1, registros_por_pagina: 100 }]
+        })
+      }
+    );
+
+    const dados = await resposta.json();
+
+    if (!resposta.ok || !Array.isArray(dados?.ListarContasCorrentes)) {
+      return responder({
+        sucesso: false,
+        erro: 'O Omie não retornou a lista de contas.',
+        statusOmie: resposta.status,
+        codigoOmie: dados?.faultcode ?? null
+      }, 502);
+    }
+
+    return responder({
+      sucesso: true,
+      origem: 'omie',
+      pagina: 1,
+      totalPaginas: dados.total_de_paginas,
+      contas: dados.ListarContasCorrentes.map(conta => ({
+        id: String(conta.nCodCC),
+        descricao: conta.descricao,
+        banco: conta.codigo_banco,
+        ativa: conta.inativo !== 'S',
+        exibirNoFluxo: conta.nao_fluxo !== 'S'
+      }))
+    });
+  } catch {
+    return responder({
+      sucesso: false,
+      erro: 'Não foi possível ler a resposta do Omie.'
+    }, 502);
+  }
+}
     const contas = await listarContasSankhya(env);
 
     return json(
