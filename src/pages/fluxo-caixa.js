@@ -818,7 +818,7 @@ export function fluxoCaixaPage() {
     estado.textContent = 'Carregando contas...';
 
     try {
-      var resposta = await fetch('/api/fluxo-caixa/contas', {
+      var resposta = await fetch('/api/fluxo-caixa/omie/contas', {
         credentials: 'same-origin',
         cache: 'no-store'
       });
