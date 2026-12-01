@@ -1589,9 +1589,9 @@ if (
 
   const dataOmie = inicio.split('-').reverse().join('/');
 
-  async function somarEmAberto(tipo) {
-    let total = 0;
-    let quantidade = 0;
+  async function consultarAbertosOmie() {
+    const receber = { total: 0, quantidade: 0 };
+    const pagar = { total: 0, quantidade: 0 };
     const vistos = new Set();
 
     for (let pagina = 1; ; pagina++) {
@@ -1607,7 +1607,7 @@ if (
             param: [{
               nPagina: pagina,
               nRegPorPagina: 50,
-              cTpLancamento: tipo,
+              cTpLancamento: 'CPCR',
               nCodCC: Number(conta),
               dDtPrevDe: dataOmie,
               dDtPrevAte: dataOmie
@@ -1618,15 +1618,14 @@ if (
 
       const dados = await resposta.json().catch(() => null);
 
-      if (!resposta.ok || !Array.isArray(dados?.movimentos)) {
+      if (!resposta.ok || dados?.faultcode || !Array.isArray(dados?.movimentos)) {
         const codigo = String(dados?.faultcode || 'sem código')
           .replace(/[^a-zA-Z0-9_.: -]/g, '')
           .slice(0, 80);
 
         throw new Error(
-          'Resposta do Omie: HTTP ' + resposta.status +
-          ', código ' + codigo +
-          (dados === null ? ', corpo não é JSON.' : ', sem lista de movimentos.')
+          'Consulta de títulos ao Omie: HTTP ' + resposta.status +
+          ', código ' + codigo + '.'
         );
       }
 
@@ -1635,7 +1634,7 @@ if (
         dados.nTotRegistros === 0 &&
         dados.movimentos.length === 0
       ) {
-        return { total: 0, quantidade: 0 };
+        return { receber, pagar };
       }
 
       if (
@@ -1652,18 +1651,21 @@ if (
         const r = mov?.resumo;
 
         if (
-          !d || String(d.nCodCC) !== conta ||
+          !d ||
+          String(d.nCodCC) !== conta ||
           d.dDtPrevisao !== dataOmie ||
-          d.cNatureza !== (tipo === 'CP' ? 'P' : 'R') ||
+          !['P', 'R'].includes(d.cNatureza) ||
           !d.nCodTitulo
         ) {
           throw new Error('Um título não corresponde aos filtros da consulta.');
         }
 
-        if (vistos.has(d.nCodTitulo)) {
-          throw new Error('O Omie repetiu um título. Atualize a consulta.');
+        const chave = d.cNatureza + ':' + d.nCodTitulo;
+
+        if (vistos.has(chave)) {
+          throw new Error('O Omie repetiu um título. Consulte novamente mais tarde.');
         }
-        vistos.add(d.nCodTitulo);
+        vistos.add(chave);
 
         if (d.cStatus === 'CANCELADO' || r?.cLiquidado === 'S') continue;
 
@@ -1676,29 +1678,25 @@ if (
         }
 
         const centavos = Math.round(r.nValAberto * 100);
-        if (centavos > 0) {
-          total += centavos;
-          quantidade++;
-        }
+        if (centavos === 0) continue;
+
+        const grupo = d.cNatureza === 'P' ? pagar : receber;
+        grupo.total += centavos;
+        grupo.quantidade++;
       }
 
       if (pagina === dados.nTotPaginas) {
         if (vistos.size !== dados.nTotRegistros) {
-          throw new Error('A quantidade de títulos mudou. Atualize a consulta.');
+          throw new Error('A quantidade de títulos mudou durante a consulta.');
         }
-        return { total, quantidade };
+
+        return { receber, pagar };
       }
     }
   }
 
   try {
-    const receber = await somarEmAberto('CR').catch(erro => {
-      throw new Error('A receber (CR): ' + erro.message);
-    });
-
-    const pagar = await somarEmAberto('CP').catch(erro => {
-      throw new Error('A pagar (CP): ' + erro.message);
-    });
+    const { receber, pagar } = await consultarAbertosOmie();
 
     return responder({
       sucesso: true,
