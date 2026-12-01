@@ -1049,11 +1049,60 @@ document.getElementById('consultarDiarioFluxo')
           throw new Error('O saldo retornado não corresponde à conta e à data selecionadas.');
         }
 
+        if (parametros.get('fim') !== inicioOmie) {
+          throw new Error('Nesta etapa, selecione a mesma data inicial e final.');
+        }
+
+        var filtrosExtrasOmie = ['fluxoProvisoes', 'fluxoBaixados', 'fluxoCarencia'];
+        if (filtrosExtrasOmie.some(function (id) {
+          return document.getElementById(id).checked;
+        })) {
+          throw new Error('Nesta etapa, deixe Provisões, Títulos baixados e Carência desmarcados.');
+        }
+
+        estado.textContent = 'Consultando títulos em aberto no Omie...';
+
+        var respostaAbertoOmie = await fetch(
+          '/api/fluxo-caixa/omie/em-aberto?' + filtrosOmie.toString(),
+          { credentials: 'same-origin', cache: 'no-store' }
+        );
+        var abertoOmie = await respostaAbertoOmie.json();
+
+        if (revisaoConsulta !== revisaoDiarioFluxo) return;
+
+        if (!respostaAbertoOmie.ok || abertoOmie.sucesso !== true) {
+          throw new Error(abertoOmie.erro || 'Não foi possível consultar os títulos em aberto.');
+        }
+
+        if (
+          abertoOmie.origem !== 'omie' ||
+          abertoOmie.conta !== contaOmie ||
+          abertoOmie.inicio !== inicioOmie ||
+          !Number.isSafeInteger(abertoOmie.receberCentavos) ||
+          !Number.isSafeInteger(abertoOmie.pagarCentavos)
+        ) {
+          throw new Error('Os valores recebidos não correspondem à conta e à data consultadas.');
+        }
+
+        var moedaOmie = function (centavos) {
+          return (centavos / 100).toLocaleString('pt-BR', {
+            style: 'currency',
+            currency: 'BRL'
+          });
+        };
+
+        var projecaoOmie = saldoOmie.saldoInicialCentavos
+          + abertoOmie.receberCentavos
+          - abertoOmie.pagarCentavos;
+
         var tabelaOmie = document.createElement('table');
         tabelaOmie.className = 'tabela-fluxo';
 
         var cabecalhoOmie = tabelaOmie.createTHead().insertRow();
-        ['Data inicial', 'Conta corrente', 'Saldo inicial'].forEach(function (nome) {
+        [
+          'Data', 'Conta corrente', 'Saldo inicial',
+          'A receber', 'A pagar', 'Projeção sobre o saldo inicial'
+        ].forEach(function (nome) {
           var th = document.createElement('th');
           th.scope = 'col';
           th.textContent = nome;
@@ -1062,15 +1111,18 @@ document.getElementById('consultarDiarioFluxo')
 
         var linhaOmie = tabelaOmie.createTBody().insertRow();
         linhaOmie.className = 'linha-saldo';
-        linhaOmie.insertCell().textContent = inicioOmie.split('-').reverse().join('/');
-        linhaOmie.insertCell().textContent = 'Itaú Unibanco';
-        linhaOmie.insertCell().textContent =
-          (saldoOmie.saldoInicialCentavos / 100).toLocaleString('pt-BR', {
-            style: 'currency',
-            currency: 'BRL'
-          });
+        [
+          inicioOmie.split('-').reverse().join('/'),
+          'Itaú Unibanco',
+          moedaOmie(saldoOmie.saldoInicialCentavos),
+          moedaOmie(abertoOmie.receberCentavos),
+          moedaOmie(abertoOmie.pagarCentavos),
+          moedaOmie(projecaoOmie)
+        ].forEach(function (valor) {
+          linhaOmie.insertCell().textContent = valor;
+        });
 
-        var caixaOmie = document.createElement('div');
+        
         caixaOmie.className = 'tabela-fluxo-container';
         caixaOmie.appendChild(tabelaOmie);
         resultado.replaceChildren(caixaOmie);
