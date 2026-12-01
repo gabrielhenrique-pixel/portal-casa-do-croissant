@@ -1525,9 +1525,10 @@ if (
   }, 200, headers);
 }
 
-      if (
+if (
   url.pathname === '/api/fluxo-caixa/contas' ||
-  url.pathname === '/api/fluxo-caixa/omie/contas'
+  url.pathname === '/api/fluxo-caixa/omie/contas' ||
+  url.pathname === '/api/fluxo-caixa/omie/saldo-inicial'
 ) {
   const cabecalhos = {
     'Cache-Control': 'no-store'
@@ -1562,6 +1563,80 @@ if (
         
 
   try {
+    if (url.pathname === '/api/fluxo-caixa/omie/saldo-inicial') {
+  const responder = (dados, status = 200) =>
+    Response.json(dados, {
+      status,
+      headers: { 'Cache-Control': 'no-store' }
+    });
+
+  const conta = url.searchParams.get('conta') || '';
+  const inicio = url.searchParams.get('inicio') || '';
+
+  if (conta !== '2893936489') {
+    return responder({ erro: 'Selecione a conta Itaú do fluxo.' }, 400);
+  }
+
+  const data = new Date(inicio + 'T00:00:00Z');
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(inicio) ||
+    Number.isNaN(data.getTime()) ||
+    data.toISOString().slice(0, 10) !== inicio
+  ) {
+    return responder({ erro: 'Data inicial inválida.' }, 400);
+  }
+
+  const dataOmie = inicio.split('-').reverse().join('/');
+
+  try {
+    const resposta = await fetch(
+      'https://app.omie.com.br/api/v1/financas/extrato/',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          call: 'ListarExtrato',
+          app_key: env.OMIE_APP_KEY,
+          app_secret: env.OMIE_APP_SECRET,
+          param: [{
+            nCodCC: Number(conta),
+            dPeriodoInicial: dataOmie,
+            dPeriodoFinal: dataOmie,
+            cExibirApenasSaldo: 'S'
+          }]
+        })
+      }
+    );
+
+    const dados = await resposta.json();
+
+    if (
+      !resposta.ok ||
+      String(dados?.nCodCC) !== conta ||
+      !Number.isFinite(dados?.nSaldoAnterior)
+    ) {
+      return responder({
+        sucesso: false,
+        erro: 'O Omie não confirmou o saldo anterior desta conta.',
+        statusOmie: resposta.status,
+        codigoOmie: dados?.faultcode ?? null
+      }, 502);
+    }
+
+    return responder({
+      sucesso: true,
+      origem: 'omie',
+      conta,
+      inicio,
+      saldoInicialCentavos: Math.round(dados.nSaldoAnterior * 100)
+    });
+  } catch {
+    return responder({
+      sucesso: false,
+      erro: 'Não foi possível ler o extrato do Omie.'
+    }, 502);
+  }
+}
     if (url.pathname === '/api/fluxo-caixa/omie/contas') {
   const responder = (dados, status = 200) =>
     Response.json(dados, {
