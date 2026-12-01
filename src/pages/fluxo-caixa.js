@@ -1004,6 +1004,80 @@ document.getElementById('consultarDiarioFluxo')
 
       if (!parametros) return;
 
+      {
+        if (parametros.get('conciliado') === '1') {
+          throw new Error(
+            'Desmarque “Saldo inicial conciliado” para consultar o saldo anterior do Omie.'
+          );
+        }
+
+        var contaOmie = parametros.get('contas');
+        var inicioOmie = parametros.get('inicio');
+
+        if (contaOmie !== '2893936489') {
+          throw new Error('Selecione somente a conta Itaú Unibanco.');
+        }
+
+        consultandoDiarioFluxo = true;
+        botao.disabled = true;
+        estado.textContent = 'Consultando saldo inicial no Omie...';
+
+        var filtrosOmie = new URLSearchParams({
+          conta: contaOmie,
+          inicio: inicioOmie
+        });
+
+        var respostaOmie = await fetch(
+          '/api/fluxo-caixa/omie/saldo-inicial?' + filtrosOmie.toString(),
+          { credentials: 'same-origin', cache: 'no-store' }
+        );
+
+        var saldoOmie = await respostaOmie.json();
+
+        if (revisaoConsulta !== revisaoDiarioFluxo) return;
+
+        if (!respostaOmie.ok || saldoOmie.sucesso !== true) {
+          throw new Error(saldoOmie.erro || 'Não foi possível consultar o saldo no Omie.');
+        }
+
+        if (
+          saldoOmie.origem !== 'omie' ||
+          saldoOmie.conta !== contaOmie ||
+          saldoOmie.inicio !== inicioOmie ||
+          !Number.isSafeInteger(saldoOmie.saldoInicialCentavos)
+        ) {
+          throw new Error('O saldo retornado não corresponde à conta e à data selecionadas.');
+        }
+
+        var tabelaOmie = document.createElement('table');
+        tabelaOmie.className = 'tabela-fluxo';
+
+        var cabecalhoOmie = tabelaOmie.createTHead().insertRow();
+        ['Data inicial', 'Conta corrente', 'Saldo inicial'].forEach(function (nome) {
+          var th = document.createElement('th');
+          th.scope = 'col';
+          th.textContent = nome;
+          cabecalhoOmie.appendChild(th);
+        });
+
+        var linhaOmie = tabelaOmie.createTBody().insertRow();
+        linhaOmie.className = 'linha-saldo';
+        linhaOmie.insertCell().textContent = inicioOmie.split('-').reverse().join('/');
+        linhaOmie.insertCell().textContent = 'Itaú Unibanco';
+        linhaOmie.insertCell().textContent =
+          (saldoOmie.saldoInicialCentavos / 100).toLocaleString('pt-BR', {
+            style: 'currency',
+            currency: 'BRL'
+          });
+
+        var caixaOmie = document.createElement('div');
+        caixaOmie.className = 'tabela-fluxo-container';
+        caixaOmie.appendChild(tabelaOmie);
+        resultado.replaceChildren(caixaOmie);
+        estado.textContent = '';
+        return;
+      }
+
       var consulta = parametros.toString();
       var usarFloat = document.getElementById('fluxoCarencia').checked;
       var parametrosAberto = new URLSearchParams(consulta);
