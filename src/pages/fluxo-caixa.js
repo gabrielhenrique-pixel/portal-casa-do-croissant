@@ -634,6 +634,24 @@ export function fluxoCaixaPage() {
 .contas-caixa[open] .campo-contas-valor {
   border-color: #2d739c;
 }
+
+.barra-filtros-caixa .contas-caixa-fixa .conteudo-contas-caixa {
+  position: static;
+  width: 100%;
+  max-height: none;
+  overflow: visible;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+}
+
+.contas-caixa-fixa #listaContas {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 4px;
+  max-height: 150px;
+  overflow-y: auto;
+}
     
   </style>
 </head>
@@ -660,14 +678,7 @@ export function fluxoCaixaPage() {
       <input id="fluxoFim" type="date" required>
     </div>
 
-      <details class="contas-caixa"
-          <summary class="campo-contas-resumo">
-        <span class="campo-contas-label">Contas bancárias</span>
-        <span class="campo-contas-valor">
-          <span id="textoContasFluxo">Selecionar contas</span>
-          <span aria-hidden="true">▾</span>
-        </span>
-      </summary>
+    <div class="contas-caixa contas-caixa-fixa">
 
     <div class="conteudo-contas-caixa">
       <div class="acoes-contas-caixa">
@@ -681,11 +692,11 @@ export function fluxoCaixaPage() {
       </p>
 
       <fieldset id="seletorContas" disabled>
-        <legend>Selecionar contas</legend>
+        <legend>Contas bancárias</legend>
         <div id="listaContas"></div>
       </fieldset>
     </div>
-  </details>
+   </div>
 
     <button
       id="consultarDiarioFluxo"
@@ -763,39 +774,6 @@ export function fluxoCaixaPage() {
   }
 
   configurarPeriodoFluxo();
-
-  function atualizarTextoContasFluxo() {
-  var texto = document.getElementById('textoContasFluxo');
-  var lista = document.getElementById('listaContas');
-  if (!texto || !lista) return;
-
-  var marcadas = Array.from(
-    lista.querySelectorAll('input[type="checkbox"]:checked')
-  );
-
-  var nomes = marcadas.map(function (input) {
-    var rotulo = input.labels && input.labels[0];
-    return rotulo
-      ? rotulo.textContent.trim().replace(/\s+/g, ' ')
-      : input.value;
-  });
-
-  texto.textContent = nomes.length === 0
-    ? 'Selecionar contas'
-    : nomes.length === 1
-      ? nomes[0]
-      : nomes.length + ' contas selecionadas';
-
-  texto.title = nomes.join(', ');
-}
-
-document.getElementById('listaContas')
-  .addEventListener('change', atualizarTextoContasFluxo);
-
-new MutationObserver(atualizarTextoContasFluxo).observe(
-  document.getElementById('listaContas'),
-  { childList: true, subtree: true }
-);
 
   function montarListaContas() {
     var lista = document.getElementById('listaContas');
