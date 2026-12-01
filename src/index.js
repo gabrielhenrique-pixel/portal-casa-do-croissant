@@ -1587,7 +1587,21 @@ if (
     return responder({ erro: 'Data de previsão inválida.' }, 400);
   }
 
-  const dataOmie = inicio.split('-').reverse().join('/');
+  const fim = url.searchParams.get('fim') ?? inicio;
+  const dataFinal = new Date(fim + 'T00:00:00Z');
+
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(fim) ||
+    Number.isNaN(dataFinal.getTime()) ||
+    dataFinal.toISOString().slice(0, 10) !== fim ||
+    fim < inicio
+  ) {
+    return responder({ erro: 'Período de previsão inválido.' }, 400);
+  }
+
+  const inicioOmie = inicio.split('-').reverse().join('/');
+  const fimOmie = fim.split('-').reverse().join('/');
+  const porData = new Map();
 
   async function consultarAbertosOmie() {
     const receber = { total: 0, quantidade: 0 };
@@ -1609,8 +1623,8 @@ if (
               nRegPorPagina: 50,
               cTpLancamento: 'CPCR',
               nCodCC: Number(conta),
-              dDtPrevDe: dataOmie,
-              dDtPrevAte: dataOmie
+              dDtPrevDe: inicioOmie,
+              dDtPrevAte: fimOmie
             }]
           })
         }
@@ -1649,11 +1663,15 @@ if (
       for (const mov of dados.movimentos) {
         const d = mov?.detalhes;
         const r = mov?.resumo;
-
+        const partes = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(d?.dDtPrevisao || '');
+        const dia = partes ? partes[3] + '-' + partes[2] + '-' + partes[1] : '';
+        
         if (
           !d ||
           String(d.nCodCC) !== conta ||
-          d.dDtPrevisao !== dataOmie ||
+          !dia ||
+          dia < inicio ||
+          dia > fim ||
           !['P', 'R'].includes(d.cNatureza) ||
           !d.nCodTitulo
         ) {
@@ -1683,6 +1701,24 @@ if (
         const grupo = d.cNatureza === 'P' ? pagar : receber;
         grupo.total += centavos;
         grupo.quantidade++;
+                if (!porData.has(dia)) {
+          porData.set(dia, {
+            data: dia,
+            receberCentavos: 0,
+            pagarCentavos: 0,
+            titulosReceber: 0,
+            titulosPagar: 0
+          });
+        }
+
+        const linha = porData.get(dia);
+        if (d.cNatureza === 'P') {
+          linha.pagarCentavos += centavos;
+          linha.titulosPagar++;
+        } else {
+          linha.receberCentavos += centavos;
+          linha.titulosReceber++;
+        }
       }
 
       if (pagina === dados.nTotPaginas) {
@@ -1703,6 +1739,10 @@ if (
       origem: 'omie',
       conta,
       inicio,
+      fim,
+      porData: Array.from(porData.values()).sort((a, b) =>
+        a.data.localeCompare(b.data)
+      ),
       receberCentavos: receber.total,
       pagarCentavos: pagar.total,
       titulosReceber: receber.quantidade,
