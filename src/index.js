@@ -4178,7 +4178,7 @@ await garantirTabelaProtecaoLogin(env);
 
   await limparFalhasLogin(env, attemptKey);
 
-    if (env.PORTAL_EM_MANUTENCAO === '0' && user.role !== 'Administrador') {
+    if (env.PORTAL_EM_MANUTENCAO === '1' && user.role !== 'Administrador') {
     return json(
       { error: 'Portal em manutenção. Tente novamente mais tarde.' },
       503
