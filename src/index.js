@@ -1692,14 +1692,13 @@ if (
   }
 
   try {
-    const [receber, pagar] = await Promise.all([
-      somarEmAberto('CR').catch(erro => {
-        throw new Error('A receber (CR): ' + erro.message);
-      }),
-      somarEmAberto('CP').catch(erro => {
-        throw new Error('A pagar (CP): ' + erro.message);
-      })
-    ]);
+    const receber = await somarEmAberto('CR').catch(erro => {
+      throw new Error('A receber (CR): ' + erro.message);
+    });
+
+    const pagar = await somarEmAberto('CP').catch(erro => {
+      throw new Error('A pagar (CP): ' + erro.message);
+    });
 
     return responder({
       sucesso: true,
