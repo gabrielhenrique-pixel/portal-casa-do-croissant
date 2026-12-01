@@ -1122,7 +1122,7 @@ document.getElementById('consultarDiarioFluxo')
           linhaOmie.insertCell().textContent = valor;
         });
 
-        
+        var caixaOmie = document.createElement('div');
         caixaOmie.className = 'tabela-fluxo-container';
         caixaOmie.appendChild(tabelaOmie);
         resultado.replaceChildren(caixaOmie);
