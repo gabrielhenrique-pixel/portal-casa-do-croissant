@@ -1616,13 +1616,20 @@ if (
         }
       );
 
-      const dados = await resposta.json();
+      const dados = await resposta.json().catch(() => null);
 
       if (!resposta.ok || !Array.isArray(dados?.movimentos)) {
-        throw new Error('O Omie não retornou a lista de títulos.');
+        const codigo = String(dados?.faultcode || 'sem código')
+          .replace(/[^a-zA-Z0-9_.: -]/g, '')
+          .slice(0, 80);
+
+        throw new Error(
+          'Resposta do Omie: HTTP ' + resposta.status +
+          ', código ' + codigo +
+          (dados === null ? ', corpo não é JSON.' : ', sem lista de movimentos.')
+        );
       }
 
-      // Este é o retorno vazio que você confirmou para A receber.
       if (
         pagina === 1 &&
         dados.nTotRegistros === 0 &&
@@ -1686,8 +1693,12 @@ if (
 
   try {
     const [receber, pagar] = await Promise.all([
-      somarEmAberto('CR'),
-      somarEmAberto('CP')
+      somarEmAberto('CR').catch(erro => {
+        throw new Error('A receber (CR): ' + erro.message);
+      }),
+      somarEmAberto('CP').catch(erro => {
+        throw new Error('A pagar (CP): ' + erro.message);
+      })
     ]);
 
     return responder({
@@ -1700,10 +1711,10 @@ if (
       titulosReceber: receber.quantidade,
       titulosPagar: pagar.quantidade
     });
-  } catch {
+  } catch (erro) {
     return responder({
       sucesso: false,
-      erro: 'Não foi possível confirmar todos os títulos em aberto no Omie. Tente atualizar.'
+      erro: erro.message || 'Falha ao consultar os títulos em aberto.'
     }, 502);
   }
 }
