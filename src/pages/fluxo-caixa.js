@@ -827,7 +827,7 @@ export function fluxoCaixaPage() {
 
       if (!resposta.ok) {
         throw new Error(
-          dados.error || 'Não foi possível consultar as contas.'
+          dados.erro || dados.error || 'Não foi possível consultar as contas.'
         );
       }
 
@@ -837,7 +837,11 @@ export function fluxoCaixaPage() {
 
       var ids = new Set();
 
-      var novasContas = dados.contas.map(function(conta) {
+      var novasContas = dados.contas
+  .filter(function(conta) {
+    return conta && conta.ativa === true && conta.exibirNoFluxo === true;
+  })
+  .map(function(conta) {
         if (
           !conta ||
           typeof conta.id !== 'string' ||
