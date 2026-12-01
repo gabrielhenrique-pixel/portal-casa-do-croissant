@@ -1049,9 +1049,7 @@ document.getElementById('consultarDiarioFluxo')
           throw new Error('O saldo retornado não corresponde à conta e à data selecionadas.');
         }
 
-        if (parametros.get('fim') !== inicioOmie) {
-          throw new Error('Nesta etapa, selecione a mesma data inicial e final.');
-        }
+        filtrosOmie.set('fim', parametros.get('fim'));
 
         var filtrosExtrasOmie = ['fluxoProvisoes', 'fluxoBaixados', 'fluxoCarencia'];
         if (filtrosExtrasOmie.some(function (id) {
