@@ -1528,7 +1528,8 @@ if (
 if (
   url.pathname === '/api/fluxo-caixa/contas' ||
   url.pathname === '/api/fluxo-caixa/omie/contas' ||
-  url.pathname === '/api/fluxo-caixa/omie/saldo-inicial'
+  url.pathname === '/api/fluxo-caixa/omie/saldo-inicial' ||
+  url.pathname === '/api/fluxo-caixa/omie/em-aberto'
 ) {
   const cabecalhos = {
     'Cache-Control': 'no-store'
@@ -1563,6 +1564,149 @@ if (
         
 
   try {
+    if (url.pathname === '/api/fluxo-caixa/omie/em-aberto') {
+  const responder = (dados, status = 200) =>
+    Response.json(dados, {
+      status,
+      headers: { 'Cache-Control': 'no-store' }
+    });
+
+  const conta = url.searchParams.get('conta') || '';
+  const inicio = url.searchParams.get('inicio') || '';
+  const data = new Date(inicio + 'T00:00:00Z');
+
+  if (conta !== '2893936489') {
+    return responder({ erro: 'Selecione a conta Itaú do fluxo.' }, 400);
+  }
+
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(inicio) ||
+    Number.isNaN(data.getTime()) ||
+    data.toISOString().slice(0, 10) !== inicio
+  ) {
+    return responder({ erro: 'Data de previsão inválida.' }, 400);
+  }
+
+  const dataOmie = inicio.split('-').reverse().join('/');
+
+  async function somarEmAberto(tipo) {
+    let total = 0;
+    let quantidade = 0;
+    const vistos = new Set();
+
+    for (let pagina = 1; ; pagina++) {
+      const resposta = await fetch(
+        'https://app.omie.com.br/api/v1/financas/mf/',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            call: 'ListarMovimentos',
+            app_key: env.OMIE_APP_KEY,
+            app_secret: env.OMIE_APP_SECRET,
+            param: [{
+              nPagina: pagina,
+              nRegPorPagina: 50,
+              cTpLancamento: tipo,
+              nCodCC: Number(conta),
+              dDtPrevDe: dataOmie,
+              dDtPrevAte: dataOmie
+            }]
+          })
+        }
+      );
+
+      const dados = await resposta.json();
+
+      if (!resposta.ok || !Array.isArray(dados?.movimentos)) {
+        throw new Error('O Omie não retornou a lista de títulos.');
+      }
+
+      // Este é o retorno vazio que você confirmou para A receber.
+      if (
+        pagina === 1 &&
+        dados.nTotRegistros === 0 &&
+        dados.movimentos.length === 0
+      ) {
+        return { total: 0, quantidade: 0 };
+      }
+
+      if (
+        dados.nPagina !== pagina ||
+        !Number.isSafeInteger(dados.nTotPaginas) ||
+        dados.nTotPaginas < pagina ||
+        dados.movimentos.length === 0
+      ) {
+        throw new Error('O Omie retornou uma página incompleta.');
+      }
+
+      for (const mov of dados.movimentos) {
+        const d = mov?.detalhes;
+        const r = mov?.resumo;
+
+        if (
+          !d || String(d.nCodCC) !== conta ||
+          d.dDtPrevisao !== dataOmie ||
+          d.cNatureza !== (tipo === 'CP' ? 'P' : 'R') ||
+          !d.nCodTitulo
+        ) {
+          throw new Error('Um título não corresponde aos filtros da consulta.');
+        }
+
+        if (vistos.has(d.nCodTitulo)) {
+          throw new Error('O Omie repetiu um título. Atualize a consulta.');
+        }
+        vistos.add(d.nCodTitulo);
+
+        if (d.cStatus === 'CANCELADO' || r?.cLiquidado === 'S') continue;
+
+        if (
+          r?.cLiquidado !== 'N' ||
+          !Number.isFinite(r.nValAberto) ||
+          r.nValAberto < 0
+        ) {
+          throw new Error('Um título veio sem saldo em aberto válido.');
+        }
+
+        const centavos = Math.round(r.nValAberto * 100);
+        if (centavos > 0) {
+          total += centavos;
+          quantidade++;
+        }
+      }
+
+      if (pagina === dados.nTotPaginas) {
+        if (vistos.size !== dados.nTotRegistros) {
+          throw new Error('A quantidade de títulos mudou. Atualize a consulta.');
+        }
+        return { total, quantidade };
+      }
+    }
+  }
+
+  try {
+    const [receber, pagar] = await Promise.all([
+      somarEmAberto('CR'),
+      somarEmAberto('CP')
+    ]);
+
+    return responder({
+      sucesso: true,
+      origem: 'omie',
+      conta,
+      inicio,
+      receberCentavos: receber.total,
+      pagarCentavos: pagar.total,
+      titulosReceber: receber.quantidade,
+      titulosPagar: pagar.quantidade
+    });
+  } catch {
+    return responder({
+      sucesso: false,
+      erro: 'Não foi possível confirmar todos os títulos em aberto no Omie. Tente atualizar.'
+    }, 502);
+  }
+}
     if (url.pathname === '/api/fluxo-caixa/omie/saldo-inicial') {
   const responder = (dados, status = 200) =>
     Response.json(dados, {
