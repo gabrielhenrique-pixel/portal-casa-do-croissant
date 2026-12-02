@@ -1054,11 +1054,12 @@ document.getElementById('consultarDiarioFluxo')
 
         filtrosOmie.set('fim', parametros.get('fim'));
 
-        var filtrosExtrasOmie = ['fluxoProvisoes', 'fluxoBaixados', 'fluxoCarencia'];
+        var incluirBaixasOmie = document.getElementById('fluxoBaixados').checked;
+        var filtrosExtrasOmie = ['fluxoProvisoes', 'fluxoCarencia'];
         if (filtrosExtrasOmie.some(function (id) {
           return document.getElementById(id).checked;
         })) {
-          throw new Error('Nesta etapa, deixe Provisões, Títulos baixados e Carência desmarcados.');
+          throw new Error('Nesta etapa, deixe Provisões e Carência desmarcados.');
         }
 
         estado.textContent = 'Consultando títulos em aberto no Omie...';
@@ -1175,6 +1176,69 @@ document.getElementById('consultarDiarioFluxo')
           throw new Error('Os totais do período não conferem.');
         }
 
+                var totalRecebidoBaixas = 0;
+        var totalPagoBaixas = 0;
+
+        if (incluirBaixasOmie) {
+          estado.textContent = 'Consultando títulos baixados no Omie...';
+
+          var filtrosBaixas = new URLSearchParams({
+            conta: contaOmie,
+            inicio: inicioOmie,
+            fim: fimOmie
+          });
+
+          var respostaBaixas = await fetch(
+            '/api/fluxo-caixa/omie/baixados?' + filtrosBaixas.toString(),
+            { credentials: 'same-origin', cache: 'no-store' }
+          );
+          var baixasOmie = await respostaBaixas.json();
+
+          if (revisaoConsulta !== revisaoDiarioFluxo) return;
+
+          if (!respostaBaixas.ok || baixasOmie.sucesso !== true) {
+            throw new Error(baixasOmie.erro || 'Não foi possível consultar as baixas.');
+          }
+
+          if (
+            baixasOmie.origem !== 'omie' ||
+            baixasOmie.conta !== contaOmie ||
+            baixasOmie.inicio !== inicioOmie ||
+            baixasOmie.fim !== fimOmie ||
+            !Array.isArray(baixasOmie.porData)
+          ) {
+            throw new Error('As baixas não correspondem à conta e ao período consultados.');
+          }
+
+          var datasBaixasOmie = new Set();
+
+          baixasOmie.porData.forEach(function (dia) {
+            if (
+              datasBaixasOmie.has(dia.data) ||
+              !Number.isSafeInteger(dia.recebidoCentavos) ||
+              !Number.isSafeInteger(dia.pagoCentavos) ||
+              dia.recebidoCentavos < 0 ||
+              dia.pagoCentavos < 0
+            ) {
+              throw new Error('As baixas vieram duplicadas ou com valor inválido.');
+            }
+
+            var linha = obterLinhaOmie(dia.data);
+            datasBaixasOmie.add(dia.data);
+            linha.recebidoBaixa = dia.recebidoCentavos;
+            linha.pagoBaixa = dia.pagoCentavos;
+            totalRecebidoBaixas += dia.recebidoCentavos;
+            totalPagoBaixas += dia.pagoCentavos;
+          });
+
+          if (
+            totalRecebidoBaixas !== baixasOmie.recebidoCentavos ||
+            totalPagoBaixas !== baixasOmie.pagoCentavos
+          ) {
+            throw new Error('A soma das baixas por dia não confere com o total do Omie.');
+          }
+        }
+
         function dataBrOmie(data) {
           return data.split('-').reverse().join('/');
         }
@@ -1195,9 +1259,10 @@ document.getElementById('consultarDiarioFluxo')
         var tabelaOmie = document.createElement('table');
         tabelaOmie.className = 'tabela-fluxo';
 
-        var cabecalhoOmie = tabelaOmie.createTHead().insertRow();
+              var cabecalhoOmie = tabelaOmie.createTHead().insertRow();
         [
-          'Data', 'Conta corrente', 'A receber', 'A pagar',
+          'Data', 'Conta corrente', 'Receita', 'Despesa',
+          'Diferença diária', 'Saldo acumulado do fluxo',
           'Saldo realizado', 'Saldo previsto do Omie'
         ].forEach(function (nome) {
           var th = document.createElement('th');
@@ -1207,12 +1272,15 @@ document.getElementById('consultarDiarioFluxo')
         });
 
         var corpoOmie = tabelaOmie.createTBody();
+        var acumuladoFluxoOmie = saldoOmie.saldoInicialCentavos;
 
         adicionarLinhaOmie(corpoOmie, [
           'Saldo inicial em ' + dataBrOmie(inicioOmie),
           'Itaú Unibanco',
           '—',
           '—',
+          '—',
+          moedaOmie(acumuladoFluxoOmie),
           moedaOmie(saldoOmie.saldoInicialCentavos),
           '—'
         ], 'linha-saldo');
@@ -1222,21 +1290,41 @@ document.getElementById('consultarDiarioFluxo')
             return a.data.localeCompare(b.data);
           })
           .forEach(function (dia) {
+            var receita = dia.receber + (dia.recebidoBaixa || 0);
+            var pagamentos = dia.pagar + (dia.pagoBaixa || 0);
+            var despesa = pagamentos === 0 ? 0 : -pagamentos;
+            var diferenca = receita + despesa;
+
+            acumuladoFluxoOmie += diferenca;
+
             adicionarLinhaOmie(corpoOmie, [
               dataBrOmie(dia.data),
               'Itaú Unibanco',
-              moedaOmie(dia.receber),
-              moedaOmie(dia.pagar),
+              moedaOmie(receita),
+              moedaOmie(despesa),
+              moedaOmie(diferenca),
+              moedaOmie(acumuladoFluxoOmie),
               exibirSaldoOmie(dia.realizado),
               exibirSaldoOmie(dia.previsto)
             ]);
           });
 
+        var totalReceitaFluxo = somaReceberOmie + totalRecebidoBaixas;
+        var totalPagamentosFluxo = somaPagarOmie + totalPagoBaixas;
+        var totalDespesaFluxo = totalPagamentosFluxo === 0 ? 0 : -totalPagamentosFluxo;
+        var totalDiferencaFluxo = totalReceitaFluxo + totalDespesaFluxo;
+
+        if (acumuladoFluxoOmie !== saldoOmie.saldoInicialCentavos + totalDiferencaFluxo) {
+          throw new Error('O saldo acumulado não confere com o total do fluxo.');
+        }
+
         adicionarLinhaOmie(tabelaOmie.createTFoot(), [
           'Total / saldo final: ' + dataBrOmie(inicioOmie) + ' a ' + dataBrOmie(fimOmie),
           'Itaú Unibanco',
-          moedaOmie(somaReceberOmie),
-          moedaOmie(somaPagarOmie),
+          moedaOmie(totalReceitaFluxo),
+          moedaOmie(totalDespesaFluxo),
+          moedaOmie(totalDiferencaFluxo),
+          moedaOmie(acumuladoFluxoOmie),
           moedaOmie(saldoOmie.saldoFinalCentavos),
           exibirSaldoOmie(saldoOmie.saldoPrevistoFinalCentavos)
         ], 'linha-saldo');
