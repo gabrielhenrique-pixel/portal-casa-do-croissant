@@ -1055,12 +1055,14 @@ document.getElementById('consultarDiarioFluxo')
         filtrosOmie.set('fim', parametros.get('fim'));
 
         var incluirBaixasOmie = document.getElementById('fluxoBaixados').checked;
-        var filtrosExtrasOmie = ['fluxoProvisoes', 'fluxoCarencia'];
-        if (filtrosExtrasOmie.some(function (id) {
-          return document.getElementById(id).checked;
-        })) {
-          throw new Error('Nesta etapa, deixe Provisões e Carência desmarcados.');
+        if (document.getElementById('fluxoCarencia').checked) {
+          throw new Error('Nesta etapa, deixe Carência (Float) desmarcada.');
         }
+
+        filtrosOmie.set(
+          'provisoes',
+          document.getElementById('fluxoProvisoes').checked ? '1' : '0'
+        );
 
         estado.textContent = 'Consultando títulos em aberto no Omie...';
 
