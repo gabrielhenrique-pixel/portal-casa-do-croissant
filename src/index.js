@@ -1529,7 +1529,8 @@ if (
   url.pathname === '/api/fluxo-caixa/contas' ||
   url.pathname === '/api/fluxo-caixa/omie/contas' ||
   url.pathname === '/api/fluxo-caixa/omie/saldo-inicial' ||
-  url.pathname === '/api/fluxo-caixa/omie/em-aberto'
+  url.pathname === '/api/fluxo-caixa/omie/em-aberto' ||
+  url.pathname === '/api/fluxo-caixa/omie/baixados'
 ) {
   const cabecalhos = {
     'Cache-Control': 'no-store'
@@ -1564,6 +1565,173 @@ if (
         
 
   try {
+
+    if (url.pathname === '/api/fluxo-caixa/omie/baixados') {
+  const responder = (dados, status = 200) =>
+    Response.json(dados, {
+      status,
+      headers: { 'Cache-Control': 'no-store' }
+    });
+
+  const conta = url.searchParams.get('conta') || '';
+  const inicio = url.searchParams.get('inicio') || '';
+  const fim = url.searchParams.get('fim') ?? inicio;
+
+  function dataValida(texto) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(texto)) return false;
+    const data = new Date(texto + 'T00:00:00Z');
+    return !Number.isNaN(data.getTime()) &&
+      data.toISOString().slice(0, 10) === texto;
+  }
+
+  if (conta !== '2893936489') {
+    return responder({ erro: 'Selecione a conta Itaú do fluxo.' }, 400);
+  }
+
+  if (!dataValida(inicio) || !dataValida(fim) || fim < inicio) {
+    return responder({ erro: 'Período de baixa inválido.' }, 400);
+  }
+
+  const br = data => data.split('-').reverse().join('/');
+  const vistos = new Set();
+  const dias = new Map();
+  let recebidoCentavos = 0;
+  let pagoCentavos = 0;
+  let totalEsperado = null;
+  let paginasEsperadas = null;
+
+  try {
+    for (let pagina = 1; ; pagina++) {
+      const resposta = await fetch(
+        'https://app.omie.com.br/api/v1/financas/mf/',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            call: 'ListarMovimentos',
+            app_key: env.OMIE_APP_KEY,
+            app_secret: env.OMIE_APP_SECRET,
+            param: [{
+              nPagina: pagina,
+              nRegPorPagina: 50,
+              cTpLancamento: 'BX',
+              nCodCC: Number(conta),
+              dDtPagtoDe: br(inicio),
+              dDtPagtoAte: br(fim)
+            }]
+          })
+        }
+      );
+
+      const dados = await resposta.json().catch(() => null);
+
+      if (!resposta.ok || dados?.faultcode || !Array.isArray(dados?.movimentos)) {
+        const codigo = String(dados?.faultcode || 'sem código')
+          .replace(/[^a-zA-Z0-9_.: -]/g, '').slice(0, 80);
+
+        throw new Error(
+          'Omie: falha na página ' + pagina +
+          ' das baixas. HTTP ' + resposta.status + ', código ' + codigo + '.'
+        );
+      }
+
+      if (
+        pagina === 1 &&
+        dados.nTotRegistros === 0 &&
+        dados.movimentos.length === 0
+      ) {
+        break;
+      }
+
+      if (pagina === 1) {
+        totalEsperado = dados.nTotRegistros;
+        paginasEsperadas = dados.nTotPaginas;
+      }
+
+      if (
+        !Number.isSafeInteger(totalEsperado) || totalEsperado < 1 ||
+        !Number.isSafeInteger(paginasEsperadas) || paginasEsperadas < 1 ||
+        dados.nTotRegistros !== totalEsperado ||
+        dados.nTotPaginas !== paginasEsperadas ||
+        dados.nPagina !== pagina ||
+        dados.movimentos.length === 0
+      ) {
+        throw new Error('A lista de baixas mudou ou veio incompleta.');
+      }
+
+      for (const mov of dados.movimentos) {
+        const d = mov?.detalhes;
+        const partes = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(d?.dDtPagamento || '');
+        const dia = partes ? partes[3] + '-' + partes[2] + '-' + partes[1] : '';
+
+        if (
+          !d || String(d.nCodCC) !== conta ||
+          !dataValida(dia) || dia < inicio || dia > fim ||
+          !['R', 'P'].includes(d.cNatureza) ||
+          !d.nCodBaixa || !Number.isFinite(d.nValorMovCC) ||
+          d.nValorMovCC < 0
+        ) {
+          throw new Error('Baixa com conta, data, natureza ou valor inesperado na página ' + pagina + '.');
+        }
+
+        const chave = d.cNatureza + ':' + d.nCodBaixa;
+        if (vistos.has(chave)) {
+          throw new Error('O Omie repetiu uma baixa. O total não foi calculado.');
+        }
+        vistos.add(chave);
+
+        if (!dias.has(dia)) {
+          dias.set(dia, {
+            data: dia,
+            quantidadeBaixas: 0,
+            recebidoCentavos: 0,
+            pagoCentavos: 0
+          });
+        }
+
+        const linha = dias.get(dia);
+        const valor = Math.round(d.nValorMovCC * 100);
+        linha.quantidadeBaixas++;
+
+        if (d.cNatureza === 'R') {
+          linha.recebidoCentavos += valor;
+          recebidoCentavos += valor;
+        } else {
+          linha.pagoCentavos += valor;
+          pagoCentavos += valor;
+        }
+      }
+
+      if (pagina === paginasEsperadas) {
+        if (vistos.size !== totalEsperado) {
+          throw new Error('A quantidade de baixas não confere com o total do Omie.');
+        }
+        break;
+      }
+    }
+
+    return responder({
+      sucesso: true,
+      origem: 'omie',
+      conta,
+      inicio,
+      fim,
+      quantidadeBaixas: vistos.size,
+      recebidoCentavos,
+      pagoCentavos,
+      liquidoCentavos: recebidoCentavos - pagoCentavos,
+      porData: Array.from(dias.values()).sort((a, b) =>
+        a.data.localeCompare(b.data)
+      )
+    });
+  } catch (erro) {
+    return responder({
+      sucesso: false,
+      erro: erro.message || 'Não foi possível consultar as baixas.'
+    }, 502);
+  }
+}
+    
     if (url.pathname === '/api/fluxo-caixa/omie/em-aberto') {
   const responder = (dados, status = 200) =>
     Response.json(dados, {
