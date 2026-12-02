@@ -1887,6 +1887,11 @@ if (
         saidasCentavos,
         diferencaCentavos: entradasCentavos - saidasCentavos,
         saldoFinalCentavos: saldoAnterior,
+                saldoPrevistoFinalCentavos: Number.isFinite(
+          dados.listaMovimentos.at(-1)?.nSaldoPrev
+        )
+          ? Math.round(dados.listaMovimentos.at(-1).nSaldoPrev * 100)
+          : null,
         quantidadeMovimentos
       });
     }
