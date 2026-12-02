@@ -1794,7 +1794,7 @@ if (
             nCodCC: Number(conta),
             dPeriodoInicial: dataOmie,
             dPeriodoFinal: dataOmie,
-            cExibirApenasSaldo: 'S'
+            cExibirApenasSaldo: url.searchParams.get('realizado') === '1' ? 'N' : 'S'
           }]
         })
       }
@@ -1813,6 +1813,71 @@ if (
         statusOmie: resposta.status,
         codigoOmie: dados?.faultcode ?? null
       }, 502);
+    }
+
+        if (url.searchParams.get('realizado') === '1') {
+      if (
+        dados.dPeriodoInicial !== dataOmie ||
+        dados.dPeriodoFinal !== dataOmie ||
+        !Array.isArray(dados.listaMovimentos)
+      ) {
+        return responder({
+          erro: 'O Omie não confirmou os movimentos do dia solicitado.'
+        }, 502);
+      }
+
+      const saldoInicialCentavos = Math.round(dados.nSaldoAnterior * 100);
+      let saldoAnterior = saldoInicialCentavos;
+      let entradasCentavos = 0;
+      let saidasCentavos = 0;
+      let quantidadeMovimentos = 0;
+
+      for (const mov of dados.listaMovimentos) {
+        if (
+          mov.dDataLancamento !== dataOmie ||
+          !Number.isFinite(mov.nSaldo) ||
+          !Number.isFinite(mov.nValorDocumento)
+        ) {
+          return responder({
+            erro: 'O extrato contém uma linha sem data, saldo ou valor válido.'
+          }, 502);
+        }
+
+        const saldoLinha = Math.round(mov.nSaldo * 100);
+        const valorDocumento = Math.round(mov.nValorDocumento * 100);
+        const variacao = saldoLinha - saldoAnterior;
+        
+        if (variacao !== 0) {
+          if (variacao !== valorDocumento) {
+            return responder({
+              erro: 'A variação do saldo não confere com o valor do movimento.'
+            }, 502);
+          }
+
+          if (variacao > 0) {
+            entradasCentavos += variacao;
+          } else {
+            saidasCentavos -= variacao;
+          }
+
+          quantidadeMovimentos++;
+        }
+
+        saldoAnterior = saldoLinha;
+      }
+
+      return responder({
+        sucesso: true,
+        origem: 'omie',
+        conta,
+        inicio,
+        saldoInicialCentavos,
+        entradasCentavos,
+        saidasCentavos,
+        diferencaCentavos: entradasCentavos - saidasCentavos,
+        saldoFinalCentavos: saldoAnterior,
+        quantidadeMovimentos
+      });
     }
 
     return responder({
