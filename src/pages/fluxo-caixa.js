@@ -1027,6 +1027,9 @@ document.getElementById('consultarDiarioFluxo')
           inicio: inicioOmie
         });
 
+        filtrosOmie.set('fim', parametros.get('fim'));
+        filtrosOmie.set('realizado', '1');
+
         var respostaOmie = await fetch(
           '/api/fluxo-caixa/omie/saldo-inicial?' + filtrosOmie.toString(),
           { credentials: 'same-origin', cache: 'no-store' }
@@ -1089,33 +1092,96 @@ document.getElementById('consultarDiarioFluxo')
           });
         };
 
-        var projecaoOmie = saldoOmie.saldoInicialCentavos
-          + abertoOmie.receberCentavos
-          - abertoOmie.pagarCentavos;
-
         var fimOmie = parametros.get('fim');
 
-        if (abertoOmie.fim !== fimOmie || !Array.isArray(abertoOmie.porData)) {
-          throw new Error('O detalhamento recebido não corresponde ao período consultado.');
+        if (
+          saldoOmie.fim !== fimOmie ||
+          abertoOmie.fim !== fimOmie ||
+          !Array.isArray(saldoOmie.porData) ||
+          !Array.isArray(abertoOmie.porData)
+        ) {
+          throw new Error('Os dados recebidos não correspondem ao período consultado.');
         }
 
-        var tabelaOmie = document.createElement('table');
-        tabelaOmie.className = 'tabela-fluxo';
-        tabelaOmie.setAttribute('aria-label', 'Fluxo de caixa previsto — Itaú Unibanco');
+        var diasTabelaOmie = new Map();
 
-        var cabecalhoOmie = tabelaOmie.createTHead().insertRow();
-        [
-          'Data de previsão',
-          'Conta corrente',
-          'A receber',
-          'A pagar',
-          'Projeção sobre o saldo inicial'
-        ].forEach(function (nome) {
-          var th = document.createElement('th');
-          th.scope = 'col';
-          th.textContent = nome;
-          cabecalhoOmie.appendChild(th);
+        function obterLinhaOmie(data) {
+          if (typeof data !== 'string' || data < inicioOmie || data > fimOmie) {
+            throw new Error('Foi recebida uma data fora do período consultado.');
+          }
+
+          if (!diasTabelaOmie.has(data)) {
+            diasTabelaOmie.set(data, {
+              data: data,
+              receber: 0,
+              pagar: 0,
+              realizado: null,
+              previsto: null,
+              temExtrato: false,
+              temAberto: false
+            });
+          }
+
+          return diasTabelaOmie.get(data);
+        }
+
+        saldoOmie.porData.forEach(function (dia) {
+          var linha = obterLinhaOmie(dia.data);
+
+          if (
+            linha.temExtrato ||
+            !Number.isSafeInteger(dia.saldoRealizadoCentavos) ||
+            (dia.saldoPrevistoCentavos !== null &&
+              !Number.isSafeInteger(dia.saldoPrevistoCentavos))
+          ) {
+            throw new Error('O extrato diário veio duplicado ou com saldo inválido.');
+          }
+
+          linha.temExtrato = true;
+          linha.realizado = dia.saldoRealizadoCentavos;
+          linha.previsto = dia.saldoPrevistoCentavos;
         });
+
+        var somaReceberOmie = 0;
+        var somaPagarOmie = 0;
+
+        abertoOmie.porData.forEach(function (dia) {
+          var linha = obterLinhaOmie(dia.data);
+
+          if (
+            linha.temAberto ||
+            !Number.isSafeInteger(dia.receberCentavos) ||
+            !Number.isSafeInteger(dia.pagarCentavos) ||
+            dia.receberCentavos < 0 ||
+            dia.pagarCentavos < 0
+          ) {
+            throw new Error('Os títulos diários vieram duplicados ou com valor inválido.');
+          }
+
+          linha.temAberto = true;
+          linha.receber = dia.receberCentavos;
+          linha.pagar = dia.pagarCentavos;
+          somaReceberOmie += linha.receber;
+          somaPagarOmie += linha.pagar;
+        });
+
+        if (
+          somaReceberOmie !== abertoOmie.receberCentavos ||
+          somaPagarOmie !== abertoOmie.pagarCentavos ||
+          !Number.isSafeInteger(saldoOmie.saldoFinalCentavos) ||
+          (saldoOmie.saldoPrevistoFinalCentavos !== null &&
+            !Number.isSafeInteger(saldoOmie.saldoPrevistoFinalCentavos))
+        ) {
+          throw new Error('Os totais do período não conferem.');
+        }
+
+        function dataBrOmie(data) {
+          return data.split('-').reverse().join('/');
+        }
+
+        function exibirSaldoOmie(valor) {
+          return valor === null ? '—' : moedaOmie(valor);
+        }
 
         function adicionarLinhaOmie(secao, valores, classe) {
           var linha = secao.insertRow();
@@ -1126,72 +1192,55 @@ document.getElementById('consultarDiarioFluxo')
           });
         }
 
-        function dataBrOmie(data) {
-          return data.split('-').reverse().join('/');
-        }
+        var tabelaOmie = document.createElement('table');
+        tabelaOmie.className = 'tabela-fluxo';
+
+        var cabecalhoOmie = tabelaOmie.createTHead().insertRow();
+        [
+          'Data', 'Conta corrente', 'A receber', 'A pagar',
+          'Saldo realizado', 'Saldo previsto do Omie'
+        ].forEach(function (nome) {
+          var th = document.createElement('th');
+          th.scope = 'col';
+          th.textContent = nome;
+          cabecalhoOmie.appendChild(th);
+        });
 
         var corpoOmie = tabelaOmie.createTBody();
-        var acumuladoOmie = saldoOmie.saldoInicialCentavos;
-        var somaReceberOmie = 0;
-        var somaPagarOmie = 0;
-        var datasVistasOmie = new Set();
 
         adicionarLinhaOmie(corpoOmie, [
           'Saldo inicial em ' + dataBrOmie(inicioOmie),
           'Itaú Unibanco',
           '—',
           '—',
-          moedaOmie(acumuladoOmie)
+          moedaOmie(saldoOmie.saldoInicialCentavos),
+          '—'
         ], 'linha-saldo');
 
-        var diasOmie = abertoOmie.porData.slice().sort(function (a, b) {
-          return String(a.data).localeCompare(String(b.data));
-        });
-
-        diasOmie.forEach(function (dia) {
-          if (
-            typeof dia.data !== 'string' ||
-            dia.data < inicioOmie ||
-            dia.data > fimOmie ||
-            datasVistasOmie.has(dia.data) ||
-            !Number.isSafeInteger(dia.receberCentavos) ||
-            !Number.isSafeInteger(dia.pagarCentavos) ||
-            dia.receberCentavos < 0 ||
-            dia.pagarCentavos < 0
-          ) {
-            throw new Error('O detalhamento diário veio inválido ou com data repetida.');
-          }
-
-          datasVistasOmie.add(dia.data);
-          somaReceberOmie += dia.receberCentavos;
-          somaPagarOmie += dia.pagarCentavos;
-          acumuladoOmie += dia.receberCentavos - dia.pagarCentavos;
-
-          adicionarLinhaOmie(corpoOmie, [
-            dataBrOmie(dia.data),
-            'Itaú Unibanco',
-            moedaOmie(dia.receberCentavos),
-            moedaOmie(dia.pagarCentavos),
-            moedaOmie(acumuladoOmie)
-          ]);
-        });
-
-        if (
-          somaReceberOmie !== abertoOmie.receberCentavos ||
-          somaPagarOmie !== abertoOmie.pagarCentavos ||
-          acumuladoOmie !== projecaoOmie
-        ) {
-          throw new Error('A soma das linhas diárias não confere com o total do período.');
-        }
+        Array.from(diasTabelaOmie.values())
+          .sort(function (a, b) {
+            return a.data.localeCompare(b.data);
+          })
+          .forEach(function (dia) {
+            adicionarLinhaOmie(corpoOmie, [
+              dataBrOmie(dia.data),
+              'Itaú Unibanco',
+              moedaOmie(dia.receber),
+              moedaOmie(dia.pagar),
+              exibirSaldoOmie(dia.realizado),
+              exibirSaldoOmie(dia.previsto)
+            ]);
+          });
 
         adicionarLinhaOmie(tabelaOmie.createTFoot(), [
-          'Total do período: ' + dataBrOmie(inicioOmie) + ' a ' + dataBrOmie(fimOmie),
+          'Total / saldo final: ' + dataBrOmie(inicioOmie) + ' a ' + dataBrOmie(fimOmie),
           'Itaú Unibanco',
           moedaOmie(somaReceberOmie),
           moedaOmie(somaPagarOmie),
-          moedaOmie(acumuladoOmie)
+          moedaOmie(saldoOmie.saldoFinalCentavos),
+          exibirSaldoOmie(saldoOmie.saldoPrevistoFinalCentavos)
         ], 'linha-saldo');
-        
+
         var caixaOmie = document.createElement('div');
         caixaOmie.className = 'tabela-fluxo-container';
         caixaOmie.appendChild(tabelaOmie);
