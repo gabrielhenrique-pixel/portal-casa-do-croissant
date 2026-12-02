@@ -1780,6 +1780,23 @@ if (
 
   const dataOmie = inicio.split('-').reverse().join('/');
 
+        const incluirRealizado = url.searchParams.get('realizado') === '1';
+  const fimExtrato = incluirRealizado
+    ? (url.searchParams.get('fim') ?? inicio)
+    : inicio;
+  const dataFimExtrato = new Date(fimExtrato + 'T00:00:00Z');
+
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(fimExtrato) ||
+    Number.isNaN(dataFimExtrato.getTime()) ||
+    dataFimExtrato.toISOString().slice(0, 10) !== fimExtrato ||
+    fimExtrato < inicio
+  ) {
+    return responder({ erro: 'Período do extrato inválido.' }, 400);
+  }
+
+  const fimExtratoOmie = fimExtrato.split('-').reverse().join('/');
+
   try {
     const resposta = await fetch(
       'https://app.omie.com.br/api/v1/financas/extrato/',
@@ -1793,8 +1810,8 @@ if (
           param: [{
             nCodCC: Number(conta),
             dPeriodoInicial: dataOmie,
-            dPeriodoFinal: dataOmie,
-            cExibirApenasSaldo: url.searchParams.get('realizado') === '1' ? 'N' : 'S'
+            dPeriodoFinal: fimExtratoOmie,
+            cExibirApenasSaldo: incluirRealizado ? 'N' : 'S'
           }]
         })
       }
@@ -1814,67 +1831,97 @@ if (
         codigoOmie: dados?.faultcode ?? null
       }, 502);
     }
-
-        if (url.searchParams.get('realizado') === '1') {
+    if (incluirRealizado) {
       if (
         dados.dPeriodoInicial !== dataOmie ||
-        dados.dPeriodoFinal !== dataOmie ||
+        dados.dPeriodoFinal !== fimExtratoOmie ||
         !Array.isArray(dados.listaMovimentos)
       ) {
         return responder({
-          erro: 'O Omie não confirmou os movimentos do dia solicitado.'
+          erro: 'O Omie não confirmou os movimentos do período solicitado.'
         }, 502);
       }
 
       const saldoInicialCentavos = Math.round(dados.nSaldoAnterior * 100);
+      const dias = new Map();
       let saldoAnterior = saldoInicialCentavos;
       let entradasCentavos = 0;
       let saidasCentavos = 0;
       let quantidadeMovimentos = 0;
+      let ultimaData = '';
+      let saldoPrevistoFinalCentavos = null;
 
-      for (const mov of dados.listaMovimentos) {
+      for (const [indice, mov] of dados.listaMovimentos.entries()) {
 
-         if (
-          mov === dados.listaMovimentos[0] &&
-          mov.cDesCliente === 'SALDO ANTERIOR' &&
+        if (
+          indice === 0 &&
+          mov?.cDesCliente === 'SALDO ANTERIOR' &&
           mov.nValorDocumento === 0 &&
           Number.isFinite(mov.nSaldo) &&
           Math.round(mov.nSaldo * 100) === saldoInicialCentavos
         ) {
           continue;
         }
-        
+
+        const partes = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(
+          mov?.dDataLancamento || ''
+        );
+        const dia = partes ? partes[3] + '-' + partes[2] + '-' + partes[1] : '';
+
         if (
-          mov.dDataLancamento !== dataOmie ||
+          !dia || dia < inicio || dia > fimExtrato || dia < ultimaData ||
           !Number.isFinite(mov.nSaldo) ||
           !Number.isFinite(mov.nValorDocumento)
         ) {
           return responder({
-            erro: 'O extrato contém uma linha sem data, saldo ou valor válido.'
+            erro: 'O extrato contém uma linha inválida ou fora de ordem.'
           }, 502);
         }
 
+        if (!dias.has(dia)) {
+          dias.set(dia, {
+            data: dia,
+            entradasCentavos: 0,
+            saidasCentavos: 0,
+            quantidadeMovimentos: 0,
+            saldoRealizadoCentavos: saldoAnterior,
+            saldoPrevistoCentavos: null
+          });
+        }
+
+        const linha = dias.get(dia);
         const saldoLinha = Math.round(mov.nSaldo * 100);
-        const valorDocumento = Math.round(mov.nValorDocumento * 100);
         const variacao = saldoLinha - saldoAnterior;
-        
+        const valorDocumento = Math.round(mov.nValorDocumento * 100);
+
         if (variacao !== 0) {
           if (variacao !== valorDocumento) {
             return responder({
-              erro: 'A variação do saldo não confere com o valor do movimento.'
+              erro: 'A variação do saldo não confere com o movimento de ' +
+                mov.dDataLancamento + '.'
             }, 502);
           }
 
           if (variacao > 0) {
+            linha.entradasCentavos += variacao;
             entradasCentavos += variacao;
           } else {
+            linha.saidasCentavos -= variacao;
             saidasCentavos -= variacao;
           }
 
+          linha.quantidadeMovimentos++;
           quantidadeMovimentos++;
         }
 
+        linha.saldoRealizadoCentavos = saldoLinha;
+        linha.saldoPrevistoCentavos = Number.isFinite(mov.nSaldoPrev)
+          ? Math.round(mov.nSaldoPrev * 100)
+          : null;
+
         saldoAnterior = saldoLinha;
+        saldoPrevistoFinalCentavos = linha.saldoPrevistoCentavos;
+        ultimaData = dia;
       }
 
       return responder({
@@ -1882,17 +1929,15 @@ if (
         origem: 'omie',
         conta,
         inicio,
+        fim: fimExtrato,
         saldoInicialCentavos,
         entradasCentavos,
         saidasCentavos,
         diferencaCentavos: entradasCentavos - saidasCentavos,
         saldoFinalCentavos: saldoAnterior,
-                saldoPrevistoFinalCentavos: Number.isFinite(
-          dados.listaMovimentos.at(-1)?.nSaldoPrev
-        )
-          ? Math.round(dados.listaMovimentos.at(-1).nSaldoPrev * 100)
-          : null,
-        quantidadeMovimentos
+        saldoPrevistoFinalCentavos,
+        quantidadeMovimentos,
+        porData: Array.from(dias.values())
       });
     }
 
