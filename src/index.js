@@ -1770,6 +1770,7 @@ if (
   const inicioOmie = inicio.split('-').reverse().join('/');
   const fimOmie = fim.split('-').reverse().join('/');
   const porData = new Map();
+  const incluirProvisoes = url.searchParams.get('provisoes') === '1';
 
   async function consultarAbertosOmie() {
     const receber = { total: 0, quantidade: 0 };
@@ -1852,6 +1853,7 @@ if (
           throw new Error('O Omie repetiu um título. Consulte novamente mais tarde.');
         }
         vistos.add(chave);
+        if (!incluirProvisoes && d.cTipo === 'PROV') continue;
 
         if (d.cStatus === 'CANCELADO' || r?.cLiquidado === 'S') continue;
 
