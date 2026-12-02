@@ -1833,6 +1833,17 @@ if (
       let quantidadeMovimentos = 0;
 
       for (const mov of dados.listaMovimentos) {
+
+         if (
+          mov === dados.listaMovimentos[0] &&
+          mov.cDesCliente === 'SALDO ANTERIOR' &&
+          mov.nValorDocumento === 0 &&
+          Number.isFinite(mov.nSaldo) &&
+          Math.round(mov.nSaldo * 100) === saldoInicialCentavos
+        ) {
+          continue;
+        }
+        
         if (
           mov.dDataLancamento !== dataOmie ||
           !Number.isFinite(mov.nSaldo) ||
