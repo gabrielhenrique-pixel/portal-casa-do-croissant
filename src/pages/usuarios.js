@@ -433,9 +433,20 @@ export function usuariosPage() {
 
           <select id="perfilEdit">
             <option>Colaborador</option>
+            <option>Vendedor</option>
             <option>Gestor</option>
             <option>Administrador</option>
           </select>
+
+          <div id="campoCodigoVendedor" hidden>
+            <label for="codigoVendedorEdit">Código do vendedor (Omie)</label>
+            <input
+              id="codigoVendedorEdit"
+              type="text"
+              inputmode="numeric"
+              pattern="[0-9]+"
+            >
+          </div>
 
           <div class="rodape-modal">
             <button
@@ -462,6 +473,8 @@ export function usuariosPage() {
       const modal = document.getElementById('modal');
 
       let usuarios = [];
+            let podeEditarCodigoVendedor = false;
+      const codigoEdit = document.getElementById('codigoVendedorEdit');
 
       function seguro(valor) {
         const item = document.createElement('span');
@@ -556,6 +569,7 @@ export function usuariosPage() {
           const dados = await api('/api/users');
 
           usuarios = dados.users || [];
+                    podeEditarCodigoVendedor = dados.podeEditarCodigoVendedor === true;
 
           montarTabela();
         } catch (erro) {
@@ -575,6 +589,9 @@ export function usuariosPage() {
         document.getElementById('usuarioEdit').value = usuario.username;
         document.getElementById('emailEdit').value = usuario.email;
         document.getElementById('perfilEdit').value = usuario.role;
+        document.getElementById('campoCodigoVendedor').hidden = !podeEditarCodigoVendedor;
+        codigoEdit.value = usuario.codigoVendedor || '';
+        codigoEdit.defaultValue = codigoEdit.value;
 
         modal.classList.add('visivel');
       }
@@ -665,7 +682,10 @@ export function usuariosPage() {
                   nome:document.getElementById('nomeEdit').value.trim(),
                   username:document.getElementById('usuarioEdit').value,
                   email:document.getElementById('emailEdit').value,
-                  role:document.getElementById('perfilEdit').value
+                   role:document.getElementById('perfilEdit').value,
+                  ...(podeEditarCodigoVendedor && codigoEdit.value !== codigoEdit.defaultValue
+                    ? { codigoVendedor: codigoEdit.value.trim() }
+                    : {})
                 })
               }
             );
