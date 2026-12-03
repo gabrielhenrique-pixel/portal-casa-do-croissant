@@ -1445,7 +1445,8 @@ $('linhas').innerHTML =
     }
 
     if (usandoOmie) {
-      botaoExibirTodos.style.display = linhasRanking.length > 5 ? '' : 'none';
+      botaoExibirTodos.hidden = vendedorBloqueado || vendedoresExibidos.length <= 5;
+      botaoExibirTodos.style.display = botaoExibirTodos.hidden ? 'none' : 'inline-block';
       botaoExibirTodos.onclick = function (evento) {
         evento.preventDefault();
         rankingExpandido = !rankingExpandido;
