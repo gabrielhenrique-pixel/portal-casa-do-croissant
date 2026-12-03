@@ -119,7 +119,7 @@ import { consultarBaixadosDiariosSankhya } from './fluxo-caixa/providers/sankhya
 import {
   validarFiltrosFluxoCaixa
 } from './fluxo-caixa/filtros.js';
-import {listarMonitoramentoVendasSankhya,salvarMetaVendedor,salvarMetaProduto,salvarMetaEmpresaVendas} from './vendas-monitoramento-service.js';
+import {listarMonitoramentoVendasSankhya, testarFaturamentoVendasOmie,salvarMetaVendedor,salvarMetaProduto,salvarMetaEmpresaVendas} from './vendas-monitoramento-service.js';
 import { clientesRentabilidadePage } from './pages/clientes-rentabilidade.js';
 import { produtosPainelPage } from './pages/produtos-painel.js';
 import {
@@ -3101,6 +3101,20 @@ if (!podeVerTodosValores && !vendedorVinculado) {
     error: 'Seu usuário não possui um vendedor vinculado.'
   }, 403);
 }
+
+      if (url.searchParams.get('origem') === 'omie') {
+    const teste = await testarFaturamentoVendasOmie(
+      request,
+      env,
+      vendedorVinculado
+    );
+
+    if (teste.error) {
+      return json({ error: teste.error }, teste.status || 400);
+    }
+
+    return json(teste);
+  }
 
   const resultado = await listarMonitoramentoVendasSankhya(
     request,
