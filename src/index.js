@@ -4958,7 +4958,7 @@ if (nome.length > 120 || (data.nome !== undefined && !nome)) {
     return json({ error: 'Você não pode remover seu próprio perfil de administrador.' }, 400);
   }
 
-    const vinculos = [];
+  const vinculos = [];
 
   if (Object.prototype.hasOwnProperty.call(data, 'codigoVendedor')) {
     if (administrator.role !== 'Administrador') {
@@ -4967,24 +4967,64 @@ if (nome.length > 120 || (data.nome !== undefined && !nome)) {
       }, 403);
     }
 
-    const codigo = String(data.codigoVendedor ?? '').trim();
+    const codigoNovo = String(data.codigoVendedor ?? '').trim();
 
-    if (!/^\d+$/.test(codigo)) {
+    if (!/^\d+$/.test(codigoNovo)) {
       return json({
         error: 'Informe somente os números do código do vendedor.'
       }, 400);
     }
 
-    await garantirVinculosVendedores(env);
+    const codigoAnterior = await obterVendedorVinculado(env, userId);
 
-    vinculos.push(
-      env.DB.prepare(
-        `INSERT INTO usuarios_vendedores (user_id, codigo_vendedor, criado_em)
-         VALUES (?, ?, ?)
-         ON CONFLICT(user_id) DO UPDATE
-         SET codigo_vendedor = excluded.codigo_vendedor`
-      ).bind(userId, codigo, new Date().toISOString())
-    );
+    if (codigoNovo !== codigoAnterior) {
+      const conflito = await env.DB.prepare(
+        `SELECT
+           EXISTS (
+             SELECT 1 FROM usuarios_vendedores
+             WHERE codigo_vendedor = ? AND user_id <> ?
+           ) AS tem_usuario,
+           EXISTS (
+             SELECT 1 FROM vendas_metas_vendedores
+             WHERE codigo_vendedor = ?
+           ) AS tem_meta,
+           EXISTS (
+             SELECT 1 FROM vendas_metas_caixas
+             WHERE codigo_vendedor = ?
+           ) AS tem_meta_caixas`
+      ).bind(codigoNovo, userId, codigoNovo, codigoNovo).first();
+
+      if (conflito.tem_usuario || conflito.tem_meta || conflito.tem_meta_caixas) {
+        return json({
+          error: 'O novo código já possui usuário ou metas. Nenhuma alteração foi salva.'
+        }, 409);
+      }
+
+      if (codigoAnterior) {
+        vinculos.push(
+          env.DB.prepare(
+            `UPDATE vendas_metas_vendedores
+             SET codigo_vendedor = ?
+             WHERE codigo_vendedor = ?`
+          ).bind(codigoNovo, codigoAnterior),
+
+          env.DB.prepare(
+            `UPDATE vendas_metas_caixas
+             SET codigo_vendedor = ?
+             WHERE codigo_vendedor = ?`
+          ).bind(codigoNovo, codigoAnterior)
+        );
+      }
+
+      vinculos.push(
+        env.DB.prepare(
+          `INSERT INTO usuarios_vendedores (user_id, codigo_vendedor, criado_em)
+           VALUES (?, ?, ?)
+           ON CONFLICT(user_id) DO UPDATE
+           SET codigo_vendedor = excluded.codigo_vendedor`
+        ).bind(userId, codigoNovo, new Date().toISOString())
+      );
+    }
   }
 
   if (targetUser.role === 'Administrador' && role !== 'Administrador') {
