@@ -162,14 +162,67 @@ export async function testarFaturamentoVendasOmie(
     }
   }
 
+  await garantirTabelaMetaEmpresa(env);
+
+  const [metasVendedores, metaEmpresa] = await Promise.all([
+    listarMetasVendedores(env),
+    carregarMetaEmpresa(env)
+  ]);
+
+  const metasPorCodigo = new Map(
+    metasVendedores.map(meta => [String(meta.codigoVendedor), meta])
+  );
+
+  const vendedoresPermitidos = vendedorObrigatorio
+    ? vendedores.filter(item => item.codigoVendedor === codigoSelecionado)
+    : vendedores;
+
+  const opcoesVendedores = vendedoresPermitidos.map(item => {
+    const meta = metasPorCodigo.get(item.codigoVendedor);
+
+    return {
+      codigoVendedor: item.codigoVendedor,
+      vendedor: meta?.vendedor || item.usuario.toUpperCase(),
+      meta: numero(meta?.meta)
+    };
+  }).sort((a, b) => a.vendedor.localeCompare(b.vendedor, 'pt-BR'));
+
+  const ranking = opcoesVendedores
+    .filter(item => !codigoSelecionado || item.codigoVendedor === codigoSelecionado)
+    .map(item => {
+      const codigoOmie = codigosOmiePorVinculo.get(item.codigoVendedor);
+      const faturamento = (totaisPorVendedor.get(codigoOmie) || 0) / 100;
+
+      return {
+        ...item,
+        faturamento,
+        percentualMeta: item.meta > 0 ? faturamento / item.meta : null
+      };
+    })
+    .sort((a, b) =>
+      (b.percentualMeta ?? -Infinity) - (a.percentualMeta ?? -Infinity) ||
+      b.faturamento - a.faturamento ||
+      a.vendedor.localeCompare(b.vendedor, 'pt-BR')
+    );
+
+  const totalFaturamento = totalCentavos / 100;
+  const totalMeta = codigoSelecionado
+    ? numero(metasPorCodigo.get(codigoSelecionado)?.meta)
+    : numero(metaEmpresa);
+
   return {
     origem: 'omie',
     inicio,
     fim,
     vendedorSelecionado: codigoSelecionado,
+    vendedorBloqueado: Boolean(vendedorObrigatorio),
     quantidadeNotas,
-    totalFaturamento: totalCentavos / 100,
+    totalFaturamento,
+    totalMeta,
+    percentualMeta: totalMeta > 0 ? totalFaturamento / totalMeta : null,
     semVendedor: semVendedorCentavos / 100,
+    vendedores: ranking,
+    opcoesVendedores,
     faturamentoPorVendedor: [...totaisPorVendedor].map(([codigoOmie, centavos]) => ({
       codigoOmie,
       faturamento: centavos / 100
