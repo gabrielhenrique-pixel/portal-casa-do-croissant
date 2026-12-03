@@ -1336,10 +1336,7 @@ acoesMetas.style.display = vendedorBloqueado ? 'none' : '';
 var vendedoresExibidos = vendedores;
 
 $('linhas').innerHTML =
-  vendedoresExibidos.slice(
-    0,
-    dados.origem === 'omie' ? vendedoresExibidos.length : 5
-  ).map(function (vendedor, indice) {
+  vendedoresExibidos.slice(0, 5).map(function (vendedor, indice) {
         var semMeta = vendedor.percentualMeta == null;
 
         var metaAtingida = semMeta
@@ -1429,37 +1426,8 @@ $('linhas').innerHTML =
       : caixas.format(numero(devolucoes.caixas)) + ' caixas';
 
     var botaoExibirTodos = $('exibirTodosVendedores');
-    var linhasRanking = $('linhas').querySelectorAll('.ranking-linha');
-    var rankingExpandido = false;
-
-    function atualizarExibicaoRanking() {
-      linhasRanking.forEach(function (linha, indice) {
-        linha.style.display = !rankingExpandido && indice >= 5 ? 'none' : '';
-      });
-
-      botaoExibirTodos.textContent = rankingExpandido
-        ? 'Mostrar menos'
-        : 'Exibir todos';
-
-      botaoExibirTodos.setAttribute('aria-expanded', String(rankingExpandido));
-    }
-
-    if (usandoOmie) {
-      botaoExibirTodos.hidden = vendedorBloqueado || vendedoresExibidos.length <= 5;
-      botaoExibirTodos.style.display = botaoExibirTodos.hidden ? 'none' : 'inline-block';
-      botaoExibirTodos.onclick = function (evento) {
-        evento.preventDefault();
-        rankingExpandido = !rankingExpandido;
-        atualizarExibicaoRanking();
-      };
-
-      atualizarExibicaoRanking();
-    } else {
-      botaoExibirTodos.style.display = '';
-      botaoExibirTodos.onclick = null;
-      botaoExibirTodos.textContent = 'Exibir todos';
-      botaoExibirTodos.removeAttribute('aria-expanded');
-    }
+    botaoExibirTodos.hidden = vendedorBloqueado;
+    botaoExibirTodos.style.display = vendedorBloqueado ? 'none' : 'inline-block';
 
     $('pctTotal').textContent = dados.percentualMeta == null
       ? '—'
