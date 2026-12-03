@@ -1405,29 +1405,27 @@ $('linhas').innerHTML =
       ? moeda.format(numero(dados.totalMeta))
       : 'Defina as metas';
 
-      var pedidosAFaturar = dados.pedidosAFaturar || {};
-var devolucoes = dados.devolucoes || {};
+    var usandoOmie = dados.origem === 'omie';
+    var pedidosAFaturar = dados.pedidosAFaturar || {};
+    var devolucoes = dados.devolucoes || {};
 
-$('pedidosAFaturarValor').textContent = moeda.format(
-  numero(pedidosAFaturar.valor)
-);
+    $('pedidosAFaturarValor').textContent = usandoOmie
+      ? 'Não integrado'
+      : moeda.format(numero(pedidosAFaturar.valor));
 
-var faltamFatores = pedidosAFaturar.produtosSemConversao || [];
+    $('pedidosAFaturarCaixas').textContent = usandoOmie
+      ? '—'
+      : caixas.format(numero(pedidosAFaturar.caixas)) + ' caixas';
 
-$('pedidosAFaturarCaixas').textContent = faltamFatores.length
-  ? 'Conferir conversão na aba Produtos'
-  : caixas.format(numero(pedidosAFaturar.caixas)) + ' caixas';
+    $('devolucoesValor').textContent = usandoOmie
+      ? 'Não integrado'
+      : moeda.format(numero(devolucoes.valor));
 
-$('pedidosAFaturarCaixas').title = faltamFatores.length
-  ? 'Produtos sem conversão válida: ' + faltamFatores.join(', ')
-  : '';
+    $('devolucoesCaixas').textContent = usandoOmie
+      ? '—'
+      : caixas.format(numero(devolucoes.caixas)) + ' caixas';
 
-$('devolucoesValor').textContent = moeda.format(
-  numero(devolucoes.valor)
-);
-
-$('devolucoesCaixas').textContent =
-  caixas.format(numero(devolucoes.caixas)) + ' caixas';
+    $('exibirTodosVendedores').style.display = usandoOmie ? 'none' : '';
 
     $('pctTotal').textContent = dados.percentualMeta == null
       ? '—'
@@ -1465,9 +1463,11 @@ $('devolucoesCaixas').textContent =
         );
       }).join('');
 
-        $('estado').textContent = grupos.length
-      ? ''
-      : 'Nenhum produto habilitado. Confira o Cadastro de produtos.';
+    $('estado').textContent = usandoOmie
+      ? 'Faturamento realizado do Omie. Caixas vendidas ainda não integradas.'
+      : (grupos.length
+          ? ''
+          : 'Nenhum produto habilitado. Confira o Cadastro de produtos.');
     $('estado').className = 'estado';
   }
 
@@ -1494,7 +1494,7 @@ $('devolucoesCaixas').textContent =
 
     try {
       var url =
-        '/api/vendas/monitoramento?inicio=' +
+        '/api/vendas/monitoramento?origem=omie&inicio=' +
         encodeURIComponent($('inicio').value) +
         '&fim=' +
         encodeURIComponent($('fim').value) +
