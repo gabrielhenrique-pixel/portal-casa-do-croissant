@@ -4717,21 +4717,39 @@ async function requireModulePermission(
 }
 
 async function listUsers(request, env) {
-  await requireModulePermission(
+  const session = await requireModulePermission(
     request,
     env,
     'USUARIOS',
     'view'
   );
+
+  const podeEditarCodigoVendedor = session.role === 'Administrador';
+  await garantirVinculosVendedores(env);
+
   const result = await env.DB.prepare(
-        `SELECT users.id, users.nome, users.username, users.email, users.role, users.created_at,
+    `SELECT
+       users.id,
+       users.nome,
+       users.username,
+       users.email,
+       users.role,
+       users.created_at,
+       CASE WHEN ? = 1 THEN v.codigo_vendedor END AS codigoVendedor,
        COUNT(user_module_permissions.module_id) AS permission_count
      FROM users
-     LEFT JOIN user_module_permissions ON user_module_permissions.user_id = users.id
+     LEFT JOIN usuarios_vendedores v
+       ON v.user_id = users.id
+     LEFT JOIN user_module_permissions
+       ON user_module_permissions.user_id = users.id
      GROUP BY users.id
      ORDER BY LOWER(users.username)`
-  ).all();
-  return json({ users: result.results });
+  ).bind(podeEditarCodigoVendedor ? 1 : 0).all();
+
+  return json({
+    users: result.results,
+    podeEditarCodigoVendedor
+  });
 }
 
 async function createUser(request, env) {
@@ -4940,6 +4958,35 @@ if (nome.length > 120 || (data.nome !== undefined && !nome)) {
     return json({ error: 'Você não pode remover seu próprio perfil de administrador.' }, 400);
   }
 
+    const vinculos = [];
+
+  if (Object.prototype.hasOwnProperty.call(data, 'codigoVendedor')) {
+    if (administrator.role !== 'Administrador') {
+      return json({
+        error: 'Somente administradores podem alterar o código do vendedor.'
+      }, 403);
+    }
+
+    const codigo = String(data.codigoVendedor ?? '').trim();
+
+    if (!/^\d+$/.test(codigo)) {
+      return json({
+        error: 'Informe somente os números do código do vendedor.'
+      }, 400);
+    }
+
+    await garantirVinculosVendedores(env);
+
+    vinculos.push(
+      env.DB.prepare(
+        `INSERT INTO usuarios_vendedores (user_id, codigo_vendedor, criado_em)
+         VALUES (?, ?, ?)
+         ON CONFLICT(user_id) DO UPDATE
+         SET codigo_vendedor = excluded.codigo_vendedor`
+      ).bind(userId, codigo, new Date().toISOString())
+    );
+  }
+
   if (targetUser.role === 'Administrador' && role !== 'Administrador') {
     const total = await env.DB.prepare(
       "SELECT COUNT(*) AS total FROM users WHERE role = 'Administrador'"
@@ -4955,6 +5002,7 @@ if (nome.length > 120 || (data.nome !== undefined && !nome)) {
       env.DB.prepare(
           'UPDATE users SET nome = ?, username = ?, email = ?, role = ? WHERE id = ?'
       ).bind(nome, username, email, role, userId),
+            ...vinculos,
 
       env.DB.prepare(
         'INSERT INTO audit_log (id, created_at, username, action, detail) VALUES (?, ?, ?, ?, ?)'
@@ -4967,6 +5015,13 @@ if (nome.length > 120 || (data.nome !== undefined && !nome)) {
       )
     ]);
   } catch (error) {
+
+    if (String(error.message || '').includes('usuarios_vendedores.codigo_vendedor')) {
+      return json({
+        error: 'Este código de vendedor já está vinculado a outro usuário.'
+      }, 409);
+    }
+    
     if (String(error.message || '').includes('UNIQUE constraint failed')) {
       return json({ error: 'Já existe um usuário com este nome ou e-mail.' }, 409);
     }
