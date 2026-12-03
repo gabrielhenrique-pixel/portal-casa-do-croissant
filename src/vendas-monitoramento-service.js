@@ -7,6 +7,176 @@ import {
 
 const META_MAXIMA = 999999999.99;
 
+const codigosLegadosMonitoramento = new Map([
+  ['1', '2894191151'],  // JACKSON
+  ['2', '2894196151'],  // SERGIO MARTINS
+  ['3', '2894195675'],  // MAURO
+  ['4', '2894193677'],  // ADATIHARA
+  ['10', '2894196303'], // EMPRESA
+  ['11', '2894192166'], // GILMAR
+  ['13', '2894192595'], // ERNANI
+  ['17', '2894195177'], // IZAURA ROSA
+  ['20', '2894191384'], // THOMAZ
+  ['22', '2926577805'], // RENAN
+  ['23', '2894194092'], // THIAGO
+  ['24', '2926618091'], // ALTIRES
+  ['25', '2926581064']  // ANA PAULA SERAFIIM
+]);
+
+export async function testarFaturamentoVendasOmie(
+  request,
+  env,
+  vendedorObrigatorio = ''
+) {
+  const parametros = new URL(request.url).searchParams;
+  const inicio = parametros.get('inicio') || '';
+  const fim = parametros.get('fim') || '';
+  const formatoData = /^\d{4}-\d{2}-\d{2}$/;
+
+  if (!formatoData.test(inicio) || !formatoData.test(fim) || inicio > fim) {
+    return { error: 'Informe um período válido.', status: 400 };
+  }
+
+  if (!env.OMIE_APP_KEY || !env.OMIE_APP_SECRET) {
+    return { error: 'A integração com o Omie não está configurada.', status: 503 };
+  }
+
+  const vendedores = await listarVendedoresCadastrados(env);
+  const codigoSelecionado = String(
+    vendedorObrigatorio || parametros.get('vendedor') || ''
+  ).trim();
+
+  const codigosOmiePorVinculo = new Map(
+    vendedores.map(({ codigoVendedor }) => [
+      codigoVendedor,
+      codigosLegadosMonitoramento.get(codigoVendedor) || codigoVendedor
+    ])
+  );
+
+  const codigoOmieSelecionado = codigosOmiePorVinculo.get(codigoSelecionado);
+
+  if (codigoSelecionado && !codigoOmieSelecionado) {
+    return { error: 'Vendedor não cadastrado no portal.', status: 400 };
+  }
+
+  const dataBr = data => data.split('-').reverse().join('/');
+  const totaisPorVendedor = new Map();
+  const notasVistas = new Set();
+  let totalCentavos = 0;
+  let semVendedorCentavos = 0;
+  let quantidadeNotas = 0;
+  let totalPaginas = 1;
+
+  for (let pagina = 1; pagina <= totalPaginas; pagina++) {
+    const resposta = await fetch(
+      'https://app.omie.com.br/api/v1/produtos/nfconsultar/',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          call: 'ListarNF',
+          app_key: env.OMIE_APP_KEY,
+          app_secret: env.OMIE_APP_SECRET,
+          param: [{
+            pagina,
+            registros_por_pagina: 100,
+            dEmiInicial: dataBr(inicio),
+            dEmiFinal: dataBr(fim),
+            tpNF: '1',
+            tpAmb: '1',
+            opPedido: '11',
+            cDetalhesPedido: 'S'
+          }]
+        })
+      }
+    );
+
+    const dados = await resposta.json().catch(() => null);
+
+    if (!resposta.ok || dados?.faultcode || !Array.isArray(dados?.nfCadastro)) {
+      return {
+        error: 'O Omie não retornou uma lista válida de notas fiscais.',
+        status: 502
+      };
+    }
+
+    const paginas = Number(dados.total_de_paginas);
+    if (!Number.isInteger(paginas) || paginas < 0 || paginas > 30) {
+      return {
+        error: 'Não foi possível conferir todas as páginas. Teste um período menor.',
+        status: 502
+      };
+    }
+
+    if (pagina === 1) totalPaginas = paginas;
+
+    if ((dados.nfCadastro.length && Number(dados.pagina) !== pagina) ||
+        paginas !== totalPaginas) {
+      return {
+        error: 'A listagem mudou durante a consulta. Tente novamente.',
+        status: 502
+      };
+    }
+
+    for (const nota of dados.nfCadastro) {
+      if (!nota.ide || !nota.pedido) {
+        return { error: 'Uma nota veio sem dados do pedido.', status: 502 };
+      }
+
+      if (
+        nota.ide.dCan ||
+        nota.ide.dInut ||
+        nota.ide.cDeneg === 'S' ||
+        nota.pedido.cCancelado === 'S'
+      ) continue;
+
+      const id = String(nota.compl?.nIdNF || '');
+      const valores = nota.total?.ICMSTot;
+
+      if (!id || ![valores?.vProd, valores?.vDesc, valores?.vST].every(Number.isFinite)) {
+        return { error: 'Uma nota veio sem identificação ou valores válidos.', status: 502 };
+      }
+
+      if (notasVistas.has(id)) {
+        return { error: 'O Omie repetiu uma nota durante a consulta.', status: 502 };
+      }
+
+      notasVistas.add(id);
+
+      const codigo = String(nota.pedido.nIdVendedor || '');
+      if (codigoOmieSelecionado && codigo !== codigoOmieSelecionado) continue;
+
+      const centavos =
+        Math.round(valores.vProd * 100) -
+        Math.round(valores.vDesc * 100) +
+        Math.round(valores.vST * 100);
+
+      totalCentavos += centavos;
+      quantidadeNotas++;
+
+      if (codigo) {
+        totaisPorVendedor.set(codigo, (totaisPorVendedor.get(codigo) || 0) + centavos);
+      } else {
+        semVendedorCentavos += centavos;
+      }
+    }
+  }
+
+  return {
+    origem: 'omie',
+    inicio,
+    fim,
+    vendedorSelecionado: codigoSelecionado,
+    quantidadeNotas,
+    totalFaturamento: totalCentavos / 100,
+    semVendedor: semVendedorCentavos / 100,
+    faturamentoPorVendedor: [...totaisPorVendedor].map(([codigoOmie, centavos]) => ({
+      codigoOmie,
+      faturamento: centavos / 100
+    }))
+  };
+}
+
 export async function listarMonitoramentoVendasSankhya(
   request,
   env,
