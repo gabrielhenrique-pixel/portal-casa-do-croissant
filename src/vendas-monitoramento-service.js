@@ -68,7 +68,7 @@ export async function testarFaturamentoVendasOmie(
   let totalPaginas = 1;
 
   for (let pagina = 1; pagina <= totalPaginas; pagina++) {
-    const resposta = await fetch(
+    const consultarPaginaOmie = () => fetch(
       'https://app.omie.com.br/api/v1/produtos/nfconsultar/',
       {
         method: 'POST',
@@ -91,7 +91,29 @@ export async function testarFaturamentoVendasOmie(
       }
     );
 
-    const dados = await resposta.json().catch(() => null);
+    let resposta = await consultarPaginaOmie();
+    let dados = await resposta.json().catch(() => null);
+
+    const mensagemOmie = String(dados?.faultstring || '');
+
+    if (/REDUNDANT|consumo redundante/i.test(mensagemOmie)) {
+      const prazo = mensagemOmie.match(/aguarde\s+(\d+)\s+segundos?/i);
+      const segundos = prazo ? Number(prazo[1]) : null;
+
+      if (segundos !== null && segundos <= 25) {
+        await new Promise(resolve => setTimeout(resolve, (segundos + 1) * 1000));
+
+        resposta = await consultarPaginaOmie();
+        dados = await resposta.json().catch(() => null);
+      }
+
+      if (/REDUNDANT|consumo redundante/i.test(String(dados?.faultstring || ''))) {
+        return {
+          error: 'O Omie pediu um intervalo entre consultas iguais. Aguarde alguns segundos e tente novamente.',
+          status: 429
+        };
+      }
+    }
 
     if (!resposta.ok || dados?.faultcode || !Array.isArray(dados?.nfCadastro)) {
       return {
