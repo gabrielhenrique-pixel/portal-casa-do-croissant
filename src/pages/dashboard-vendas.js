@@ -1473,7 +1473,7 @@ $('linhas').innerHTML =
       : '';
 
     $('estado').textContent = usandoOmie
-      ? avisoOmie + 'Faturamento realizado do Omie. Caixas vendidas ainda não integradas.'
+          ? avisoOmie
       : (grupos.length
           ? ''
           : 'Nenhum produto habilitado. Confira o Cadastro de produtos.');
