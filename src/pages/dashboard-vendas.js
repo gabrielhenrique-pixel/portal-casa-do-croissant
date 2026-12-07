@@ -1418,11 +1418,19 @@ $('linhas').innerHTML =
       : caixas.format(numero(pedidosAFaturar.caixas)) + ' caixas';
 
     $('devolucoesValor').textContent = usandoOmie
-      ? 'Não integrado'
+      ? (vendedorSelecionado
+          ? 'Sem vínculo por vendedor'
+          : (Number.isFinite(devolucoes.valor)
+              ? moeda.format(devolucoes.valor)
+              : 'Indisponível'))
       : moeda.format(numero(devolucoes.valor));
 
     $('devolucoesCaixas').textContent = usandoOmie
-      ? '—'
+      ? (devolucoes.dadosDesatualizados && devolucoes.consultadoEm
+          ? 'Última consulta: ' + new Date(devolucoes.consultadoEm).toLocaleString('pt-BR', {
+              timeZone: 'America/Sao_Paulo'
+            })
+          : '—')
       : caixas.format(numero(devolucoes.caixas)) + ' caixas';
 
     var botaoExibirTodos = $('exibirTodosVendedores');
