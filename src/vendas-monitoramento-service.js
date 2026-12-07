@@ -23,6 +23,108 @@ const codigosLegadosMonitoramento = new Map([
   ['25', '2926581064']  // ANA PAULA SERAFIIM
 ]);
 
+async function usarCacheFaturamentoOmie(env, inicio, fim, consultar) {
+  const chave = 'v1:' + inicio + ':' + fim;
+  const validadeMs = 90_000;
+
+  await env.DB.prepare(`
+    CREATE TABLE IF NOT EXISTS vendas_omie_cache_periodo (
+      chave TEXT PRIMARY KEY,
+      resultado TEXT,
+      consultado_em INTEGER NOT NULL DEFAULT 0,
+      reservado_ate INTEGER NOT NULL DEFAULT 0,
+      reserva TEXT
+    )
+  `).run();
+
+  await env.DB.prepare(`
+    INSERT OR IGNORE INTO vendas_omie_cache_periodo (chave)
+    VALUES (?)
+  `).bind(chave).run();
+
+  const ler = () => env.DB.prepare(`
+    SELECT resultado, consultado_em
+    FROM vendas_omie_cache_periodo
+    WHERE chave = ?
+  `).bind(chave).first();
+
+  const montar = (registro, desatualizado) => ({
+    notas: JSON.parse(registro.resultado),
+    consultadoEm: new Date(registro.consultado_em).toISOString(),
+    desatualizado
+  });
+
+  const salvo = await ler();
+  const agora = Date.now();
+
+  if (salvo?.resultado && agora - salvo.consultado_em < validadeMs) {
+    return montar(salvo, false);
+  }
+
+  const reserva = crypto.randomUUID();
+  const atualizacao = await env.DB.prepare(`
+    UPDATE vendas_omie_cache_periodo
+    SET reserva = ?, reservado_ate = ?
+    WHERE chave = ?
+      AND reservado_ate <= ?
+      AND (resultado IS NULL OR consultado_em <= ?)
+  `).bind(reserva, agora + 180_000, chave, agora, agora - validadeMs).run();
+
+  if (atualizacao.meta.changes === 0) {
+    for (let tentativa = 0; tentativa <= 25; tentativa++) {
+      const pronto = await ler();
+
+      if (pronto?.resultado) {
+        return montar(pronto, Date.now() - pronto.consultado_em >= validadeMs);
+      }
+
+      if (tentativa < 25) {
+        await new Promise(resolve => setTimeout(resolve, 1000));
+      }
+    }
+
+    return {
+      error: 'A primeira consulta deste período ainda não terminou. Tente novamente em instantes.',
+      status: 503
+    };
+  }
+
+  let novo;
+
+  try {
+    novo = await consultar();
+  } catch {
+    novo = {
+      error: 'Não foi possível consultar as notas no Omie.',
+      status: 502
+    };
+  }
+
+  if (novo.error) {
+    await env.DB.prepare(`
+      UPDATE vendas_omie_cache_periodo
+      SET reserva = NULL, reservado_ate = ?
+      WHERE chave = ? AND reserva = ?
+    `).bind(Date.now() + 45_000, chave, reserva).run();
+
+    return salvo?.resultado ? montar(salvo, true) : novo;
+  }
+
+  const consultadoEm = Date.now();
+
+  await env.DB.prepare(`
+    UPDATE vendas_omie_cache_periodo
+    SET resultado = ?, consultado_em = ?, reserva = NULL, reservado_ate = 0
+    WHERE chave = ? AND reserva = ?
+  `).bind(JSON.stringify(novo.notas), consultadoEm, chave, reserva).run();
+
+  return {
+    notas: novo.notas,
+    consultadoEm: new Date(consultadoEm).toISOString(),
+    desatualizado: false
+  };
+}
+
 export async function testarFaturamentoVendasOmie(
   request,
   env,
@@ -59,13 +161,11 @@ export async function testarFaturamentoVendasOmie(
     return { error: 'Vendedor não cadastrado no portal.', status: 400 };
   }
 
-  const dataBr = data => data.split('-').reverse().join('/');
-  const totaisPorVendedor = new Map();
-  const notasVistas = new Set();
-  let totalCentavos = 0;
-  let semVendedorCentavos = 0;
-  let quantidadeNotas = 0;
-  let totalPaginas = 1;
+  const consulta = await usarCacheFaturamentoOmie(env, inicio, fim, async () => {
+    const dataBr = data => data.split('-').reverse().join('/');
+    const notas = [];
+    const notasVistas = new Set();
+    let totalPaginas = 1;
 
   for (let pagina = 1; pagina <= totalPaginas; pagina++) {
     const consultarPaginaOmie = () => fetch(
@@ -166,21 +266,36 @@ export async function testarFaturamentoVendasOmie(
       notasVistas.add(id);
 
       const codigo = String(nota.pedido.nIdVendedor || '');
-      if (codigoOmieSelecionado && codigo !== codigoOmieSelecionado) continue;
 
       const centavos =
         Math.round(valores.vProd * 100) -
         Math.round(valores.vDesc * 100) +
         Math.round(valores.vST * 100);
 
-      totalCentavos += centavos;
-      quantidadeNotas++;
+      notas.push([codigo, centavos]);
+    }
+  }
 
-      if (codigo) {
-        totaisPorVendedor.set(codigo, (totaisPorVendedor.get(codigo) || 0) + centavos);
-      } else {
-        semVendedorCentavos += centavos;
-      }
+    return { notas };
+  });
+
+  if (consulta.error) return consulta;
+
+  const totaisPorVendedor = new Map();
+  let totalCentavos = 0;
+  let semVendedorCentavos = 0;
+  let quantidadeNotas = 0;
+
+  for (const [codigo, centavos] of consulta.notas) {
+    if (codigoOmieSelecionado && codigo !== codigoOmieSelecionado) continue;
+
+    totalCentavos += centavos;
+    quantidadeNotas++;
+
+    if (codigo) {
+      totaisPorVendedor.set(codigo, (totaisPorVendedor.get(codigo) || 0) + centavos);
+    } else {
+      semVendedorCentavos += centavos;
     }
   }
 
@@ -234,6 +349,8 @@ export async function testarFaturamentoVendasOmie(
 
   return {
     origem: 'omie',
+    consultadoEm: consulta.consultadoEm,
+    dadosDesatualizados: consulta.desatualizado,
     inicio,
     fim,
     vendedorSelecionado: codigoSelecionado,
