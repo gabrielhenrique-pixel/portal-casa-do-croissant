@@ -119,7 +119,14 @@ import { consultarBaixadosDiariosSankhya } from './fluxo-caixa/providers/sankhya
 import {
   validarFiltrosFluxoCaixa
 } from './fluxo-caixa/filtros.js';
-import {listarMonitoramentoVendasSankhya, testarFaturamentoVendasOmie,salvarMetaVendedor,salvarMetaProduto,salvarMetaEmpresaVendas} from './vendas-monitoramento-service.js';
+import {
+  listarMonitoramentoVendasSankhya,
+  testarFaturamentoVendasOmie,
+  listarNotasDevolucaoOmie,
+  salvarMetaVendedor,
+  salvarMetaProduto,
+  salvarMetaEmpresaVendas
+} from './vendas-monitoramento-service.js';
 import { clientesRentabilidadePage } from './pages/clientes-rentabilidade.js';
 import { produtosPainelPage } from './pages/produtos-painel.js';
 import {
@@ -1164,7 +1171,88 @@ if (url.pathname === '/api/audit-log' && request.method === 'GET') {
 }
 
 if (url.pathname === '/api/devolucoes' && request.method === 'GET') {
-  return listarDevolucoesDoSankhya(request, env);
+  const session = await podeConsultarDevolucoes(request, env);
+
+  if (!session) {
+    return json({ error: 'Acesso não autorizado.' }, 403);
+  }
+
+  if (!['Administrador', 'Gestor'].includes(session.role)) {
+    return json({
+      error: 'As devoluções do Omie ainda não estão vinculadas à sua carteira de vendas.'
+    }, 403);
+  }
+
+  const inicio = url.searchParams.get('inicio') || '';
+  const fim = url.searchParams.get('fim') || '';
+  const formato = /^\d{4}-\d{2}-\d{2}$/;
+
+  if (!formato.test(inicio) || !formato.test(fim) || inicio > fim) {
+    return json({ error: 'Informe um período válido.' }, 400);
+  }
+
+  if (url.searchParams.get('vendedor')) {
+    return json({
+      error: 'O filtro por vendedor ainda não está disponível para devoluções do Omie.'
+    }, 400);
+  }
+
+  const consulta = await listarNotasDevolucaoOmie(env, inicio, fim);
+
+  if (consulta.error) {
+    return json({ error: consulta.error }, consulta.status || 502);
+  }
+
+  const items = [];
+
+  for (const nota of consulta.notas) {
+    const itensValidos = nota.itens.length > 0 && nota.itens.every(
+      item => Number.isFinite(item.quantidade) &&
+        Number.isSafeInteger(item.valorCentavos)
+    );
+
+    const totalItens = nota.itens.reduce(
+      (soma, item) => soma + (item.valorCentavos ?? 0),
+      0
+    );
+
+    if (!itensValidos || totalItens !== nota.valorCentavos) {
+      return json({
+        error: 'Os itens não fecham com o total da devolução ' +
+          (nota.numeroNota || nota.id) + '.'
+      }, 502);
+    }
+
+    for (const item of nota.itens) {
+      items.push({
+        data: nota.dataEmissao.split('/').reverse().join('-'),
+        numeroNota: nota.id,
+        codigoParceiro: nota.codigoParceiro,
+        parceiro: nota.parceiro || 'Parceiro não identificado',
+        rede: 'REDE NÃO VINCULADA',
+        produto: item.produto || item.codigoProduto || 'Produto não identificado',
+        quantidade: item.quantidade,
+        valorUnitario: item.quantidade
+          ? item.valorCentavos / 100 / item.quantidade
+          : 0,
+        valorTotal: item.valorCentavos / 100,
+        unidadeItem: item.unidade,
+        unidadeBase: item.unidade
+      });
+    }
+  }
+
+  const resposta = json({
+    origem: 'omie',
+    items,
+    vendedores: [],
+    vendedorSelecionado: '',
+    podeVerTodos: false,
+    podeVerImpacto: false
+  });
+
+  resposta.headers.set('Cache-Control', 'no-store');
+  return resposta;
 }
       if (url.pathname === '/api/rentabilidade/vendas' && request.method === 'GET') {
   return listarVendasRentabilidadeSankhya(request, env);
