@@ -333,7 +333,7 @@ export function dashboardVendedoresPage() {
       var parametros = new URLSearchParams({
         inicio: $('inicio').value,
         fim: $('fim').value,
-        detalhes: 'vendedores'
+        origem: 'omie'
       });
 
       try {
