@@ -1997,9 +1997,16 @@ function aplicarIconesVetoriais() {
     ? Number(faturamentoPorRede[redeSelecionada] || 0)
     : faturamentoPeriodo;
 
-  var percentual = faturamentoSelecionado > 0
-    ? (valorDevolvido / faturamentoSelecionado) * 100
-    : 0;
+    if (!(faturamentoSelecionado > 0)) {
+      document.getElementById('percentualImpacto').textContent = '—';
+      document.getElementById('valorFaturamento').textContent = '—';
+      document.getElementById('valorDevolucoesImpacto').textContent =
+        formatarMoeda(valorDevolvido);
+      document.getElementById('arcoImpacto').setAttribute('stroke-dasharray', '0 100');
+      return;
+    }
+
+    var percentual = (valorDevolvido / faturamentoSelecionado) * 100;
 
   var percentualGrafico = Math.min(percentual, 100);
 
