@@ -125,6 +125,110 @@ async function usarCacheFaturamentoOmie(env, inicio, fim, consultar) {
   };
 }
 
+async function consultarTotalDevolucoesOmie(env, inicio, fim) {
+  const consulta = await usarCacheFaturamentoOmie(
+    env,
+    'devolucoes:' + inicio,
+    fim,
+    async () => {
+      const dataBr = data => data.split('-').reverse().join('/');
+      const notasVistas = new Set();
+      let totalPaginas = 1;
+      let totalRegistros = 0;
+      let valorCentavos = 0;
+
+      for (let pagina = 1; pagina <= totalPaginas; pagina++) {
+        const resposta = await fetch(
+          'https://app.omie.com.br/api/v1/produtos/nfconsultar/',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              call: 'ListarNF',
+              app_key: env.OMIE_APP_KEY,
+              app_secret: env.OMIE_APP_SECRET,
+              param: [{
+                pagina,
+                registros_por_pagina: 100,
+                dEmiInicial: dataBr(inicio),
+                dEmiFinal: dataBr(fim),
+                tpAmb: '1',
+                opPedido: '13',
+                cDetalhesPedido: 'S'
+              }]
+            })
+          }
+        );
+
+        const dados = await resposta.json().catch(() => null);
+        const paginas = dados?.total_de_paginas;
+        const registros = dados?.total_de_registros;
+
+        if (
+          !resposta.ok || dados?.faultcode ||
+          !Array.isArray(dados?.nfCadastro) ||
+          !Number.isInteger(paginas) || paginas < 0 || paginas > 30 ||
+          !Number.isInteger(registros) || registros < 0
+        ) {
+          return { error: 'Não foi possível carregar as devoluções do Omie.', status: 502 };
+        }
+
+        if (pagina === 1) {
+          totalPaginas = paginas;
+          totalRegistros = registros;
+        }
+
+        if (
+          paginas !== totalPaginas || registros !== totalRegistros ||
+          (dados.nfCadastro.length > 0 && dados.pagina !== pagina)
+        ) {
+          return { error: 'A lista de devoluções mudou durante a consulta.', status: 502 };
+        }
+
+        for (const nota of dados.nfCadastro) {
+          const id = nota.compl?.nIdNF;
+          const ide = nota.ide;
+
+          if (!id || !ide || notasVistas.has(id)) {
+            return { error: 'A lista de devoluções voltou incompleta ou duplicada.', status: 502 };
+          }
+
+          notasVistas.add(id);
+
+          if (
+            String(ide.finNFe) !== '4' ||
+            ide.dCan || ide.dInut || ide.cDeneg === 'S' ||
+            nota.pedido?.cCancelado === 'S'
+          ) continue;
+
+          const valor = nota.total?.ICMSTot?.vNF;
+
+          if (!Number.isFinite(valor)) {
+            return { error: 'Uma devolução veio sem valor fiscal válido.', status: 502 };
+          }
+
+          valorCentavos += Math.round(Math.abs(valor) * 100);
+        }
+      }
+
+      if (notasVistas.size !== totalRegistros) {
+        return { error: 'O Omie não retornou todas as devoluções.', status: 502 };
+      }
+
+      return { notas: [valorCentavos] };
+    }
+  );
+
+  if (consulta.error) return null;
+
+  return {
+    valor: consulta.notas[0] / 100,
+    caixas: null,
+    consultadoEm: consulta.consultadoEm,
+    dadosDesatualizados: consulta.desatualizado
+  };
+}
+
 export async function testarFaturamentoVendasOmie(
   request,
   env,
@@ -347,8 +451,13 @@ export async function testarFaturamentoVendasOmie(
     ? numero(metasPorCodigo.get(codigoSelecionado)?.meta)
     : numero(metaEmpresa);
 
+    const devolucoes = codigoSelecionado
+    ? null
+    : await consultarTotalDevolucoesOmie(env, inicio, fim);
+
   return {
     origem: 'omie',
+    devolucoes,
     consultadoEm: consulta.consultadoEm,
     dadosDesatualizados: consulta.desatualizado,
     inicio,
