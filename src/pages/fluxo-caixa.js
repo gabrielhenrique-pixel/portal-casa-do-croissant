@@ -652,6 +652,30 @@ export function fluxoCaixaPage() {
   max-height: 150px;
   overflow-y: auto;
 }
+
+    .lista-suspensa-contas {
+      position: relative;
+    }
+
+    .lista-suspensa-contas > summary {
+      min-height: 44px;
+      padding: 12px;
+      border: 1px solid #cbd8e3;
+      border-radius: 8px;
+      background: #fff;
+      cursor: pointer;
+    }
+
+    .lista-suspensa-contas[open] > #seletorContas {
+      position: absolute;
+      inset: calc(100% + 4px) 0 auto;
+      z-index: 10;
+      padding: 6px;
+      border: 1px solid #cbd8e3;
+      border-radius: 8px;
+      background: #fff;
+      box-shadow: 0 6px 16px #173a5926;
+    }
     
   </style>
 </head>
@@ -681,20 +705,18 @@ export function fluxoCaixaPage() {
     <div class="contas-caixa contas-caixa-fixa">
 
     <div class="conteudo-contas-caixa">
-      <div class="acoes-contas-caixa">
-        <button id="recarregarContas" type="button">
-          Atualizar contas
-        </button>
-      </div>
+        <p id="estadoContas" role="status" aria-live="polite">
+          Carregando contas...
+        </p>
 
-      <p id="estadoContas" role="status" aria-live="polite">
-        Carregando contas...
-      </p>
+        <details class="lista-suspensa-contas">
+          <summary>Contas bancárias</summary>
 
-      <fieldset id="seletorContas" disabled>
-        <legend>Contas bancárias</legend>
-        <div id="listaContas"></div>
-      </fieldset>
+          <fieldset id="seletorContas" disabled>
+            <legend>Selecione as contas bancárias</legend>
+            <div id="listaContas"></div>
+          </fieldset>
+        </details>
     </div>
    </div>
 
@@ -745,7 +767,7 @@ export function fluxoCaixaPage() {
 
     <script>
   var contasDisponiveis = [];
-  var contasSelecionadas = new Set();
+  var contasSelecionadas = new Set(['2893936489']);
   var carregandoContas = false;
 
     function configurarPeriodoFluxo() {
@@ -789,7 +811,12 @@ export function fluxoCaixaPage() {
       input.value = conta.id;
       input.checked = contasSelecionadas.has(conta.id);
 
-      texto.textContent = conta.id + ' — ' + conta.descricao;
+      texto.textContent = conta.descricao;
+      input.disabled = conta.id !== '2893936489';
+
+      if (input.disabled) {
+        label.title = 'Consulta ainda não disponível para esta conta.';
+      }
 
       input.addEventListener('change', function() {
         if (input.checked) {
@@ -811,10 +838,8 @@ export function fluxoCaixaPage() {
 
     var estado = document.getElementById('estadoContas');
     var seletor = document.getElementById('seletorContas');
-    var botao = document.getElementById('recarregarContas');
 
     seletor.disabled = true;
-    botao.disabled = true;
     estado.textContent = 'Carregando contas...';
 
     try {
@@ -883,13 +908,9 @@ export function fluxoCaixaPage() {
         'Falha ao carregar as contas. Tente atualizar a lista.';
     } finally {
       carregandoContas = false;
-      botao.disabled = false;
     }
   }
-
-  document.getElementById('recarregarContas')
-    .addEventListener('click', carregarContas);
-
+  
   carregarContas();
 
 function parametrosSaldosFluxo() {
@@ -956,9 +977,6 @@ document.getElementById('estadoDiarioFluxo').textContent = '';
 
 document.getElementById('listaContas')
   .addEventListener('change', invalidarDiarioFluxo);
-
-document.getElementById('recarregarContas')
-  .addEventListener('click', invalidarDiarioFluxo);
 
 async function buscarJsonDiarioFluxo(caminho, parametros) {
   var resposta = await fetch(caminho + '?' + parametros, {
