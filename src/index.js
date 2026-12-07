@@ -2049,6 +2049,64 @@ if (
     return responder({ erro: 'Data inicial inválida.' }, 400);
   }
 
+        if (url.searchParams.get('baseConciliada') === '1') {
+    const diaAnterior = new Date(data.getTime());
+    diaAnterior.setUTCDate(diaAnterior.getUTCDate() - 1);
+
+    const dataBase = diaAnterior.toISOString().slice(0, 10);
+    const dataBaseOmie = dataBase.split('-').reverse().join('/');
+
+    try {
+      const resposta = await fetch(
+        'https://app.omie.com.br/api/v1/financas/extrato/',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            call: 'ListarExtrato',
+            app_key: env.OMIE_APP_KEY,
+            app_secret: env.OMIE_APP_SECRET,
+            param: [{
+              nCodCC: Number(conta),
+              dPeriodoInicial: dataBaseOmie,
+              dPeriodoFinal: dataBaseOmie,
+              cExibirApenasSaldo: 'S'
+            }]
+          })
+        }
+      );
+
+      const dados = await resposta.json();
+
+      if (
+        !resposta.ok ||
+        String(dados?.nCodCC) !== conta ||
+        dados.dPeriodoInicial !== dataBaseOmie ||
+        dados.dPeriodoFinal !== dataBaseOmie ||
+        !Number.isFinite(dados.nSaldoConciliado)
+      ) {
+        return responder({
+          sucesso: false,
+          erro: 'O Omie não confirmou o saldo conciliado do dia anterior.'
+        }, 502);
+      }
+
+      return responder({
+        sucesso: true,
+        origem: 'omie',
+        conta,
+        inicio,
+        dataBase,
+        saldoInicialConciliadoCentavos: Math.round(dados.nSaldoConciliado * 100)
+      });
+    } catch {
+      return responder({
+        sucesso: false,
+        erro: 'Não foi possível consultar o saldo conciliado no Omie.'
+      }, 502);
+    }
+  }
+
   const dataOmie = inicio.split('-').reverse().join('/');
 
         const incluirRealizado = url.searchParams.get('realizado') === '1';
