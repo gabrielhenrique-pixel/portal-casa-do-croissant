@@ -1242,13 +1242,26 @@ if (url.pathname === '/api/devolucoes' && request.method === 'GET') {
     }
   }
 
+  let faturamento = null;
+
+  try {
+    const vendas = await testarFaturamentoVendasOmie(request, env);
+
+    if (!vendas.error && Number.isFinite(vendas.totalFaturamento)) {
+      faturamento = vendas.totalFaturamento;
+    }
+  } catch (erro) {
+    console.error('Falha ao carregar faturamento para o gráfico de devoluções:', erro);
+  }
+
   const resposta = json({
     origem: 'omie',
     items,
     vendedores: [],
     vendedorSelecionado: '',
-    podeVerTodos: false,
-    podeVerImpacto: false
+    podeVerTodos: true,
+    podeVerImpacto: faturamento > 0,
+    faturamento
   });
 
   resposta.headers.set('Cache-Control', 'no-store');
