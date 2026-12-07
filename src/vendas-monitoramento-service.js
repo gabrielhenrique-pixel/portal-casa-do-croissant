@@ -125,17 +125,17 @@ async function usarCacheFaturamentoOmie(env, inicio, fim, consultar) {
   };
 }
 
-async function consultarTotalDevolucoesOmie(env, inicio, fim) {
-  const consulta = await usarCacheFaturamentoOmie(
+export async function listarNotasDevolucaoOmie(env, inicio, fim) {
+  return usarCacheFaturamentoOmie(
     env,
-    'devolucoes:' + inicio,
+    'devolucoes-detalhadas:' + inicio,
     fim,
     async () => {
       const dataBr = data => data.split('-').reverse().join('/');
       const notasVistas = new Set();
       let totalPaginas = 1;
       let totalRegistros = 0;
-      let valorCentavos = 0;
+      const notas = [];
 
       for (let pagina = 1; pagina <= totalPaginas; pagina++) {
         const resposta = await fetch(
@@ -207,7 +207,23 @@ async function consultarTotalDevolucoesOmie(env, inicio, fim) {
             return { error: 'Uma devolução veio sem valor fiscal válido.', status: 502 };
           }
 
-          valorCentavos += Math.round(Math.abs(valor) * 100);
+           notas.push({
+            id: String(id),
+            numeroNota: String(ide.nNF || ''),
+            dataEmissao: String(ide.dEmi || ''),
+            codigoParceiro: String(nota.nfDestInt?.nCodCli || ''),
+            parceiro: String(nota.nfDestInt?.cRazao || ''),
+            valorCentavos: Math.round(Math.abs(valor) * 100),
+            itens: (Array.isArray(nota.det) ? nota.det : []).map(item => ({
+              codigoProduto: String(item.nfProdInt?.nCodProd || ''),
+              produto: String(item.prod?.xProd || ''),
+              quantidade: item.prod?.qCom ?? null,
+              unidade: String(item.prod?.uCom || ''),
+              valorCentavos: Number.isFinite(item.prod?.vProd)
+                ? Math.round(Math.abs(item.prod.vProd) * 100)
+                : null
+            }))
+          });
         }
       }
 
@@ -215,14 +231,23 @@ async function consultarTotalDevolucoesOmie(env, inicio, fim) {
         return { error: 'O Omie não retornou todas as devoluções.', status: 502 };
       }
 
-      return { notas: [valorCentavos] };
+      return { notas };
     }
   );
+}
+
+async function consultarTotalDevolucoesOmie(env, inicio, fim) {
+  const consulta = await listarNotasDevolucaoOmie(env, inicio, fim);
 
   if (consulta.error) return null;
 
+  const valorCentavos = consulta.notas.reduce(
+    (total, nota) => total + nota.valorCentavos,
+    0
+  );
+
   return {
-    valor: consulta.notas[0] / 100,
+    valor: valorCentavos / 100,
     caixas: null,
     consultadoEm: consulta.consultadoEm,
     dadosDesatualizados: consulta.desatualizado
