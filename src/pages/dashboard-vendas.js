@@ -1465,8 +1465,15 @@ $('linhas').innerHTML =
         );
       }).join('');
 
+    var avisoOmie = dados.dadosDesatualizados && dados.consultadoEm
+      ? 'Exibindo o último resultado do Omie, de ' +
+        new Date(dados.consultadoEm).toLocaleString('pt-BR', {
+          timeZone: 'America/Sao_Paulo'
+        }) + '. '
+      : '';
+
     $('estado').textContent = usandoOmie
-      ? 'Faturamento realizado do Omie. Caixas vendidas ainda não integradas.'
+      ? avisoOmie + 'Faturamento realizado do Omie. Caixas vendidas ainda não integradas.'
       : (grupos.length
           ? ''
           : 'Nenhum produto habilitado. Confira o Cadastro de produtos.');
