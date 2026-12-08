@@ -204,6 +204,125 @@ async function obterVendedorVinculado(env, userId) {
     : '';
 }
 
+async function comCacheExtratoFluxoOmie(env, chave, consultar) {
+  const validadeMs = 75_000;
+  const limiteReusoMs = 15 * 60_000;
+  const chaveReserva = 'reserva:ListarExtrato';
+
+  function responder(dados, status = 200) {
+    return Response.json(dados, {
+      status,
+      headers: { 'Cache-Control': 'no-store' }
+    });
+  }
+
+  await env.DB.prepare(`
+    CREATE TABLE IF NOT EXISTS fluxo_extrato_omie_cache (
+      chave TEXT PRIMARY KEY,
+      resultado TEXT,
+      consultado_em INTEGER NOT NULL DEFAULT 0,
+      reserva TEXT,
+      reservado_ate INTEGER NOT NULL DEFAULT 0
+    )
+  `).run();
+
+  const ler = () => env.DB.prepare(`
+    SELECT resultado, consultado_em
+    FROM fluxo_extrato_omie_cache
+    WHERE chave = ?
+  `).bind(chave).first();
+
+  function reutilizavel(registro) {
+    return registro?.resultado &&
+      Date.now() - registro.consultado_em <= limiteReusoMs;
+  }
+
+  function montar(registro) {
+    return responder({
+      ...JSON.parse(registro.resultado),
+      consultadoEm: new Date(registro.consultado_em).toISOString(),
+      extratoDesatualizado: Date.now() - registro.consultado_em >= validadeMs
+    });
+  }
+
+  const salvo = await ler();
+
+  if (salvo?.resultado && Date.now() - salvo.consultado_em < validadeMs) {
+    return montar(salvo);
+  }
+
+  const agora = Date.now();
+  const reserva = crypto.randomUUID();
+
+  const reservado = await env.DB.prepare(`
+    INSERT INTO fluxo_extrato_omie_cache (chave, reserva, reservado_ate)
+    VALUES (?, ?, ?)
+    ON CONFLICT(chave) DO UPDATE SET
+      reserva = excluded.reserva,
+      reservado_ate = excluded.reservado_ate
+    WHERE fluxo_extrato_omie_cache.reservado_ate <= ?
+  `).bind(chaveReserva, reserva, agora + 120_000, agora).run();
+
+  if (reservado.meta.changes === 0) {
+    if (reutilizavel(salvo)) return montar(salvo);
+
+    for (let tentativa = 0; tentativa < 10; tentativa++) {
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      const pronto = await ler();
+      if (reutilizavel(pronto)) return montar(pronto);
+    }
+
+    return responder({
+      sucesso: false,
+      erro: 'O extrato do Omie está ocupado e ainda não há um resultado recente salvo para este período.'
+    }, 503);
+  }
+
+  try {
+    const pronto = await ler();
+
+    if (pronto?.resultado && Date.now() - pronto.consultado_em < validadeMs) {
+      return montar(pronto);
+    }
+
+    const resposta = await consultar();
+
+    if (!resposta.ok) {
+      if (resposta.status >= 500 && reutilizavel(pronto)) return montar(pronto);
+      return resposta;
+    }
+
+    const dados = await resposta.json();
+    const consultadoEm = Date.now();
+
+    if (dados.sucesso === true) {
+      await env.DB.prepare(`
+        INSERT INTO fluxo_extrato_omie_cache (chave, resultado, consultado_em)
+        SELECT ?, ?, ?
+        WHERE EXISTS (
+          SELECT 1 FROM fluxo_extrato_omie_cache
+          WHERE chave = ? AND reserva = ?
+        )
+        ON CONFLICT(chave) DO UPDATE SET
+          resultado = excluded.resultado,
+          consultado_em = excluded.consultado_em
+      `).bind(chave, JSON.stringify(dados), consultadoEm, chaveReserva, reserva).run();
+    }
+
+    return responder({
+      ...dados,
+      consultadoEm: new Date(consultadoEm).toISOString(),
+      extratoDesatualizado: false
+    });
+  } finally {
+    await env.DB.prepare(`
+      UPDATE fluxo_extrato_omie_cache
+      SET reserva = NULL, reservado_ate = 0
+      WHERE chave = ? AND reserva = ?
+    `).bind(chaveReserva, reserva).run();
+  }
+}
+
 export default {
   async fetch(request, env) {
     const resposta = await portal.fetch(request, env);
@@ -2112,7 +2231,19 @@ if (
     return responder({ erro: 'Data inicial inválida.' }, 400);
   }
 
-        if (url.searchParams.get('baseConciliada') === '1') {
+  const baseConciliada = url.searchParams.get('baseConciliada') === '1';
+  const comRealizado = url.searchParams.get('realizado') === '1';
+
+  const chaveExtrato = JSON.stringify([
+    'extrato-v1',
+    conta,
+    inicio,
+    baseConciliada ? 'conciliado' : comRealizado ? 'realizado' : 'saldo',
+    !baseConciliada && comRealizado ? (url.searchParams.get('fim') ?? inicio) : inicio
+  ]);
+
+  return comCacheExtratoFluxoOmie(env, chaveExtrato, async () => {
+    if (baseConciliada) {
     const diaAnterior = new Date(data.getTime());
     diaAnterior.setUTCDate(diaAnterior.getUTCDate() - 1);
 
@@ -2347,6 +2478,7 @@ if (
       erro: 'Não foi possível ler o extrato do Omie.'
     }, 502);
   }
+  });
 }
     if (url.pathname === '/api/fluxo-caixa/omie/contas') {
   const responder = (dados, status = 200) =>
