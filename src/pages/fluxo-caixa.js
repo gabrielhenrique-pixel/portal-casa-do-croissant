@@ -1023,11 +1023,7 @@ document.getElementById('consultarDiarioFluxo')
       if (!parametros) return;
 
       {
-        if (parametros.get('conciliado') === '1') {
-          throw new Error(
-            'Desmarque “Saldo inicial conciliado” para consultar o saldo anterior do Omie.'
-          );
-        }
+        var usarSaldoInicialConciliado = parametros.get('conciliado') === '1';
 
         var contaOmie = parametros.get('contas');
         var inicioOmie = parametros.get('inicio');
@@ -1291,11 +1287,47 @@ document.getElementById('consultarDiarioFluxo')
           cabecalhoOmie.appendChild(th);
         });
 
+        var saldoInicialFluxoOmie = saldoOmie.saldoInicialCentavos;
+
+        if (usarSaldoInicialConciliado) {
+          estado.textContent = 'Consultando saldo inicial conciliado...';
+
+          var parametrosConciliado = new URLSearchParams({
+            conta: contaOmie,
+            inicio: inicioOmie,
+            baseConciliada: '1'
+          });
+
+          var saldoConciliadoOmie = await buscarJsonDiarioFluxo(
+            '/api/fluxo-caixa/omie/saldo-inicial',
+            parametrosConciliado.toString()
+          );
+
+          if (revisaoConsulta !== revisaoDiarioFluxo) return;
+
+          var diaAnterior = new Date(inicioOmie + 'T00:00:00Z');
+          diaAnterior.setUTCDate(diaAnterior.getUTCDate() - 1);
+          var dataBaseEsperada = diaAnterior.toISOString().slice(0, 10);
+
+          if (
+            saldoConciliadoOmie.origem !== 'omie' ||
+            saldoConciliadoOmie.conta !== contaOmie ||
+            saldoConciliadoOmie.inicio !== inicioOmie ||
+            saldoConciliadoOmie.dataBase !== dataBaseEsperada ||
+            !Number.isSafeInteger(saldoConciliadoOmie.saldoInicialConciliadoCentavos)
+          ) {
+            throw new Error('O saldo conciliado não corresponde à conta e à data solicitadas.');
+          }
+
+          saldoInicialFluxoOmie = saldoConciliadoOmie.saldoInicialConciliadoCentavos;
+        }
+
         var corpoOmie = tabelaOmie.createTBody();
-        var acumuladoFluxoOmie = saldoOmie.saldoInicialCentavos;
+        var acumuladoFluxoOmie = saldoInicialFluxoOmie;
 
         adicionarLinhaOmie(corpoOmie, [
-          'Saldo inicial em ' + dataBrOmie(inicioOmie),
+          (usarSaldoInicialConciliado ? 'Saldo inicial conciliado em ' : 'Saldo inicial em ') +
+            dataBrOmie(inicioOmie),
           'Itaú Unibanco',
           '—',
           '—',
@@ -1334,7 +1366,7 @@ document.getElementById('consultarDiarioFluxo')
         var totalDespesaFluxo = totalPagamentosFluxo === 0 ? 0 : -totalPagamentosFluxo;
         var totalDiferencaFluxo = totalReceitaFluxo + totalDespesaFluxo;
 
-        if (acumuladoFluxoOmie !== saldoOmie.saldoInicialCentavos + totalDiferencaFluxo) {
+        if (acumuladoFluxoOmie !== saldoInicialFluxoOmie + totalDiferencaFluxo) {
           throw new Error('O saldo acumulado não confere com o total do fluxo.');
         }
 
