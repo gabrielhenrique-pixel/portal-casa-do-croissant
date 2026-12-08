@@ -1347,6 +1347,33 @@ if (url.pathname === '/api/devolucoes' && request.method === 'GET') {
     }, 400);
   }
 
+    const parte = url.searchParams.get('parte');
+
+  async function carregarFaturamentoImpacto() {
+    try {
+      const vendas = await testarFaturamentoVendasOmie(request, env, '', false);
+
+      return !vendas.error && Number.isFinite(vendas.totalFaturamento)
+        ? vendas.totalFaturamento
+        : null;
+    } catch (erro) {
+      console.error('Falha ao carregar faturamento do gráfico de devoluções:', erro);
+      return null;
+    }
+  }
+
+  if (parte === 'impacto') {
+    const faturamento = await carregarFaturamentoImpacto();
+
+    if (faturamento === null) {
+      return json({ error: 'Faturamento indisponível para este período.' }, 502);
+    }
+
+    const resposta = json({ faturamento });
+    resposta.headers.set('Cache-Control', 'no-store');
+    return resposta;
+  }
+
   const consulta = await listarNotasDevolucaoOmie(env, inicio, fim);
 
   if (consulta.error) {
@@ -1392,17 +1419,10 @@ if (url.pathname === '/api/devolucoes' && request.method === 'GET') {
     }
   }
 
-  let faturamento = null;
+  const faturamento = parte === 'resumo'
+    ? null
+    : await carregarFaturamentoImpacto();
 
-  try {
-    const vendas = await testarFaturamentoVendasOmie(request, env);
-
-    if (!vendas.error && Number.isFinite(vendas.totalFaturamento)) {
-      faturamento = vendas.totalFaturamento;
-    }
-  } catch (erro) {
-    console.error('Falha ao carregar faturamento para o gráfico de devoluções:', erro);
-  }
 
   const resposta = json({
     origem: 'omie',
