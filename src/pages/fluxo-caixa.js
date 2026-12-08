@@ -1289,6 +1289,7 @@ document.getElementById('consultarDiarioFluxo')
         });
 
         var saldoInicialFluxoOmie = saldoOmie.saldoInicialCentavos;
+        var extratosUsados = [saldoOmie];
 
         if (usarSaldoInicialConciliado) {
           estado.textContent = 'Consultando saldo inicial conciliado...';
@@ -1321,6 +1322,7 @@ document.getElementById('consultarDiarioFluxo')
           }
 
           saldoInicialFluxoOmie = saldoConciliadoOmie.saldoInicialConciliadoCentavos;
+          extratosUsados.push(saldoConciliadoOmie);
         }
 
         var corpoOmie = tabelaOmie.createTBody();
@@ -1386,7 +1388,22 @@ document.getElementById('consultarDiarioFluxo')
         caixaOmie.className = 'tabela-fluxo-container';
         caixaOmie.appendChild(tabelaOmie);
         resultado.replaceChildren(caixaOmie);
-        estado.textContent = '';
+
+        var extratoAntigo = extratosUsados
+          .filter(function (extrato) {
+            return extrato.extratoDesatualizado && extrato.consultadoEm;
+          })
+          .sort(function (a, b) {
+            return a.consultadoEm.localeCompare(b.consultadoEm);
+          })[0];
+
+        estado.textContent = extratoAntigo
+          ? 'Exibindo extrato salvo em ' +
+            new Date(extratoAntigo.consultadoEm).toLocaleString('pt-BR', {
+              timeZone: 'America/Sao_Paulo'
+            }) + '.'
+          : '';
+
         return;
       }
 
