@@ -1907,10 +1907,19 @@ if (
         const d = mov?.detalhes;
         const partes = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(d?.dDtPagamento || '');
         const dia = partes ? partes[3] + '-' + partes[2] + '-' + partes[1] : '';
-        const baixaSemMovimento =
-        d?.cNatureza === 'P' &&
-        d.cGrupo === 'CONTA_CORRENTE_PAG' &&
-        d.cStatus === 'PAGO' &&
+      const baixaSemMovimento =
+        (
+          (
+            d?.cNatureza === 'P' &&
+            d.cGrupo === 'CONTA_CORRENTE_PAG' &&
+            d.cStatus === 'PAGO'
+          ) ||
+          (
+            d?.cNatureza === 'R' &&
+            d.cGrupo === 'CONTA_CORRENTE_REC' &&
+            d.cStatus === 'RECEBIDO'
+          )
+        ) &&
         d.nValorMovCC == null &&
         (d.nCodMovCC == null || d.nCodMovCC === 0) &&
         mov?.resumo?.nValPago === 0;
