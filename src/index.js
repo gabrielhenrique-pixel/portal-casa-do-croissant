@@ -1765,15 +1765,44 @@ if (
         const partes = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(d?.dDtPagamento || '');
         const dia = partes ? partes[3] + '-' + partes[2] + '-' + partes[1] : '';
 
-        if (
-          !d || String(d.nCodCC) !== conta ||
-          !dataValida(dia) || dia < inicio || dia > fim ||
-          !['R', 'P'].includes(d.cNatureza) ||
-          !d.nCodBaixa || !Number.isFinite(d.nValorMovCC) ||
-          d.nValorMovCC < 0
-        ) {
-          throw new Error('Baixa com conta, data, natureza ou valor inesperado na página ' + pagina + '.');
+      const problemasBaixa = [];
+
+      if (!d) {
+        problemasBaixa.push('detalhes ausentes');
+      } else {
+        if (String(d.nCodCC) !== conta) {
+          problemasBaixa.push('conta diferente da solicitada ou ausente');
         }
+
+        if (!dataValida(dia)) {
+          problemasBaixa.push('data de pagamento inválida ou ausente');
+        } else if (dia < inicio || dia > fim) {
+          problemasBaixa.push('data de pagamento fora do período');
+        }
+
+        if (!['R', 'P'].includes(d.cNatureza)) {
+          const natureza = /^[A-Z]{1,8}$/.test(d.cNatureza || '')
+            ? d.cNatureza
+            : 'ausente ou inválida';
+          problemasBaixa.push('natureza inesperada (' + natureza + ')');
+        }
+
+        if (!d.nCodBaixa) {
+          problemasBaixa.push('código da baixa ausente');
+        }
+
+        if (!Number.isFinite(d.nValorMovCC)) {
+          problemasBaixa.push('valor do movimento ausente ou não numérico');
+        } else if (d.nValorMovCC < 0) {
+          problemasBaixa.push('valor do movimento negativo');
+        }
+      }
+
+      if (problemasBaixa.length > 0) {
+        throw new Error(
+          'Baixa na página ' + pagina + ': ' + problemasBaixa.join('; ') + '.'
+        );
+      }
 
         const chave = d.cNatureza + ':' + d.nCodBaixa;
         if (vistos.has(chave)) {
