@@ -1839,6 +1839,40 @@ function aplicarIconesVetoriais() {
     dataParaInput(hoje);
 }
 
+    var versaoConsultaDevolucoes = 0;
+
+    async function carregarImpactoSeparado(inicio, fim, versao) {
+      var percentual = document.getElementById('percentualImpacto');
+
+      try {
+        var parametros = new URLSearchParams({
+          inicio: inicio,
+          fim: fim,
+          parte: 'impacto'
+        });
+
+        var resposta = await fetch('/api/devolucoes?' + parametros.toString(), {
+          cache: 'no-store'
+        });
+        var dados = await resposta.json();
+
+        if (versao !== versaoConsultaDevolucoes) return;
+
+        if (!resposta.ok || !Number.isFinite(dados.faturamento)) {
+          percentual.textContent = 'Indisponível';
+          return;
+        }
+
+        faturamentoPeriodo = dados.faturamento;
+        podeVerImpacto = true;
+        atualizarImpactoNoFaturamento();
+      } catch {
+        if (versao === versaoConsultaDevolucoes) {
+          percentual.textContent = 'Indisponível';
+        }
+      }
+    }
+
     function carregarDevolucoes() {
   var botao = document.getElementById('aplicarDevolucoes');
 
@@ -1863,6 +1897,7 @@ function aplicarIconesVetoriais() {
   campoFim.disabled = true;
 
   mostrarCarregando(true);
+    var versaoConsulta = ++versaoConsultaDevolucoes;
 
       var campoVendedor = document.getElementById('filtroVendedor');
       var vendedor = campoVendedor.disabled
@@ -1870,7 +1905,7 @@ function aplicarIconesVetoriais() {
         : campoVendedor.value;
 
       fetch(
-        '/api/devolucoes?inicio=' + encodeURIComponent(inicio) +
+        '/api/devolucoes?parte=resumo&inicio=' + encodeURIComponent(inicio) +
         '&fim=' + encodeURIComponent(fim) +
         '&vendedor=' + encodeURIComponent(vendedor),
         { cache: 'no-store' }
@@ -1904,6 +1939,20 @@ function aplicarIconesVetoriais() {
             preencherFiltroVendedores(dados);
             preencherFiltros();
             aplicarFiltros();
+
+            if (dados.origem === 'omie' && dados.podeVerTodos === true) {
+              document.getElementById('painelImpacto').hidden = false;
+              document.querySelector('.graficos').classList.remove('sem-impacto');
+
+              document.getElementById('percentualImpacto').textContent = 'Carregando…';
+              document.getElementById('valorFaturamento').textContent = '—';
+              document.getElementById('valorDevolucoesImpacto').textContent = '—';
+              document.getElementById('arcoImpacto')
+                .setAttribute('stroke-dasharray', '0 100');
+
+              carregarImpactoSeparado(inicio, fim, versaoConsulta);
+            }
+            
           })
         .catch(function(erro) {
           mostrarErro(erro.message || 'Não foi possível carregar as devoluções do Sankhya.');
