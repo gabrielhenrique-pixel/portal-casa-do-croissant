@@ -2097,6 +2097,7 @@ if (
         conta,
         inicio,
         dataBase,
+        unidadeValores: 'centavos',
         saldoInicialConciliadoCentavos: Math.round(dados.nSaldoConciliado * 100)
       });
     } catch {
