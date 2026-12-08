@@ -1872,8 +1872,12 @@ if (
   const fimOmie = fim.split('-').reverse().join('/');
   const porData = new Map();
   const incluirProvisoes = url.searchParams.get('provisoes') === '1';
+  const receberPorVencimento = url.searchParams.get('carencia') === '0';
 
-  async function consultarAbertosOmie() {
+  async function consultarAbertosOmie(tipoLancamento, porVencimento = false) {
+    const filtroData = porVencimento
+      ? { dDtVencDe: inicioOmie, dDtVencAte: fimOmie }
+      : { dDtPrevDe: inicioOmie, dDtPrevAte: fimOmie };
     const receber = { total: 0, quantidade: 0 };
     const pagar = { total: 0, quantidade: 0 };
     const vistos = new Set();
@@ -1891,10 +1895,9 @@ if (
             param: [{
               nPagina: pagina,
               nRegPorPagina: 50,
-              cTpLancamento: 'CPCR',
+              cTpLancamento: tipoLancamento,
               nCodCC: Number(conta),
-              dDtPrevDe: inicioOmie,
-              dDtPrevAte: fimOmie
+              ...filtroData
             }]
           })
         }
@@ -1933,7 +1936,8 @@ if (
       for (const mov of dados.movimentos) {
         const d = mov?.detalhes;
         const r = mov?.resumo;
-        const partes = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(d?.dDtPrevisao || '');
+        const dataTitulo = porVencimento ? d?.dDtVenc : d?.dDtPrevisao;
+        const partes = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(dataTitulo || '');
         const dia = partes ? partes[3] + '-' + partes[2] + '-' + partes[1] : '';
         
         if (
@@ -2003,7 +2007,18 @@ if (
   }
 
   try {
-    const { receber, pagar } = await consultarAbertosOmie();
+    let receber;
+    let pagar;
+
+    if (receberPorVencimento) {
+      const receitas = await consultarAbertosOmie('CR', true);
+      const despesas = await consultarAbertosOmie('CP');
+
+      receber = receitas.receber;
+      pagar = despesas.pagar;
+    } else {
+      ({ receber, pagar } = await consultarAbertosOmie('CPCR'));
+    }
 
     return responder({
       sucesso: true,
