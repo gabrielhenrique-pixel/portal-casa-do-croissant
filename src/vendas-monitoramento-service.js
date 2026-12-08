@@ -257,7 +257,8 @@ async function consultarTotalDevolucoesOmie(env, inicio, fim) {
 export async function testarFaturamentoVendasOmie(
   request,
   env,
-  vendedorObrigatorio = ''
+  vendedorObrigatorio = '',
+  incluirDevolucoes = true
 ) {
   const parametros = new URL(request.url).searchParams;
   const inicio = parametros.get('inicio') || '';
@@ -476,9 +477,9 @@ export async function testarFaturamentoVendasOmie(
     ? numero(metasPorCodigo.get(codigoSelecionado)?.meta)
     : numero(metaEmpresa);
 
-    const devolucoes = codigoSelecionado
-    ? null
-    : await consultarTotalDevolucoesOmie(env, inicio, fim);
+    const devolucoes = !incluirDevolucoes || codigoSelecionado
+      ? null
+      : await consultarTotalDevolucoesOmie(env, inicio, fim);
 
   return {
     origem: 'omie',
