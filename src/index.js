@@ -327,6 +327,30 @@ export default {
   async fetch(request, env) {
     const resposta = await portal.fetch(request, env);
     return incluirControleInatividade(resposta);
+  },
+
+  async scheduled(controller, env) {
+    if (controller.cron !== '0 6 * * *') return;
+
+    const tabela = await env.DB.prepare(`
+      SELECT name
+      FROM sqlite_schema
+      WHERE type = 'table' AND name = 'fluxo_extrato_omie_cache'
+    `).first();
+
+    if (!tabela) return;
+
+    const limite = Date.now() - 24 * 60 * 60 * 1000;
+
+    const resultado = await env.DB.prepare(`
+      DELETE FROM fluxo_extrato_omie_cache
+      WHERE chave <> 'reserva:ListarExtrato'
+        AND resultado IS NOT NULL
+        AND consultado_em > 0
+        AND consultado_em < ?
+    `).bind(limite).run();
+
+    console.log('Limpeza do cache de extrato: ' + resultado.meta.changes + ' cópias removidas.');
   }
 };
 
