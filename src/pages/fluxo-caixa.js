@@ -1069,9 +1069,10 @@ document.getElementById('consultarDiarioFluxo')
         filtrosOmie.set('fim', parametros.get('fim'));
 
         var incluirBaixasOmie = document.getElementById('fluxoBaixados').checked;
-        if (document.getElementById('fluxoCarencia').checked) {
-          throw new Error('Nesta etapa, deixe Carência (Float) desmarcada.');
-        }
+        filtrosOmie.set(
+          'carencia',
+          document.getElementById('fluxoCarencia').checked ? '1' : '0'
+        );
 
         filtrosOmie.set(
           'provisoes',
