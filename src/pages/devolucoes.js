@@ -1856,7 +1856,7 @@ function aplicarIconesVetoriais() {
         });
         var dados = await resposta.json();
 
-        if (versao !== versaoConsultaDevolucoes) return;
+        if (versao !== carregarImpactoSeparado.consultaAtual) return;
 
         if (!resposta.ok || !Number.isFinite(dados.faturamento)) {
           percentual.textContent = 'Indisponível';
@@ -1867,7 +1867,7 @@ function aplicarIconesVetoriais() {
         podeVerImpacto = true;
         atualizarImpactoNoFaturamento();
       } catch {
-        if (versao === versaoConsultaDevolucoes) {
+        if (versao === carregarImpactoSeparado.consultaAtual) {
           percentual.textContent = 'Indisponível';
         }
       }
@@ -1897,7 +1897,8 @@ function aplicarIconesVetoriais() {
   campoFim.disabled = true;
 
   mostrarCarregando(true);
-    var versaoConsulta = ++versaoConsultaDevolucoes;
+    var versaoConsulta = {};
+    carregarImpactoSeparado.consultaAtual = versaoConsulta;
 
       var campoVendedor = document.getElementById('filtroVendedor');
       var vendedor = campoVendedor.disabled
