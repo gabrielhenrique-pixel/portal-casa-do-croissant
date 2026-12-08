@@ -204,10 +204,15 @@ async function obterVendedorVinculado(env, userId) {
     : '';
 }
 
-async function comCacheExtratoFluxoOmie(env, chave, consultar) {
+async function comCacheExtratoFluxoOmie(
+  env,
+  chave,
+  consultar,
+  metodo = 'ListarExtrato'
+) {
   const validadeMs = 75_000;
-  const limiteReusoMs = 15 * 60_000;
-  const chaveReserva = 'reserva:ListarExtrato';
+  const limiteReusoMs = metodo === 'ListarExtrato' ? 15 * 60_000 : 74_999;
+  const chaveReserva = 'reserva:' + metodo;
 
   function responder(dados, status = 200) {
     return Response.json(dados, {
@@ -274,7 +279,9 @@ async function comCacheExtratoFluxoOmie(env, chave, consultar) {
 
     return responder({
       sucesso: false,
-      erro: 'O extrato do Omie está ocupado e ainda não há um resultado recente salvo para este período.'
+      erro: metodo === 'ListarExtrato'
+        ? 'O extrato do Omie está ocupado e ainda não há um resultado recente salvo para este período.'
+        : 'O Omie está consultando os títulos e ainda não há um resultado recente salvo para este período.'
     }, 503);
   }
 
@@ -1836,6 +1843,10 @@ if (
     return responder({ erro: 'Período de baixa inválido.' }, 400);
   }
 
+  const chaveBaixados = JSON.stringify(['baixados-v1', conta, inicio, fim]);
+
+  return comCacheExtratoFluxoOmie(env, chaveBaixados, async () => {
+
   const br = data => data.split('-').reverse().join('/');
   const vistos = new Set();
   const dias = new Map();
@@ -2031,6 +2042,7 @@ if (
       erro: erro.message || 'Não foi possível consultar as baixas.'
     }, 502);
   }
+  }, 'ListarMovimentos');
 }
     
     if (url.pathname === '/api/fluxo-caixa/omie/em-aberto') {
@@ -2075,17 +2087,22 @@ if (
   const receberPorVencimento = url.searchParams.get('carencia') === '0';
 
   async function consultarAbertosOmie(tipoLancamento, porVencimento = false) {
-    const filtroData = porVencimento
-      ? { dDtVencDe: inicioOmie, dDtVencAte: fimOmie }
-      : { dDtPrevDe: inicioOmie, dDtPrevAte: fimOmie };
-    const receber = { total: 0, quantidade: 0 };
-    const pagar = { total: 0, quantidade: 0 };
-    const vistos = new Set();
+    const chave = JSON.stringify([
+      'abertos-v1', conta, inicio, fim, tipoLancamento, porVencimento
+    ]);
 
-    for (let pagina = 1; ; pagina++) {
-      const resposta = await fetch(
-        'https://app.omie.com.br/api/v1/financas/mf/',
-        {
+    const respostaCache = await comCacheExtratoFluxoOmie(env, chave, async () => {
+      const filtroData = porVencimento
+        ? { dDtVencDe: inicioOmie, dDtVencAte: fimOmie }
+        : { dDtPrevDe: inicioOmie, dDtPrevAte: fimOmie };
+      const natureza = tipoLancamento === 'CP' ? 'P' : 'R';
+      const vistos = new Set();
+      const titulos = [];
+      let totalEsperado;
+      let paginasEsperadas;
+
+      for (let pagina = 1; ; pagina++) {
+        const resposta = await fetch('https://app.omie.com.br/api/v1/financas/mf/', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -2100,125 +2117,126 @@ if (
               ...filtroData
             }]
           })
-        }
-      );
+        });
 
-      const dados = await resposta.json().catch(() => null);
+        const dados = await resposta.json().catch(() => null);
 
-      if (!resposta.ok || dados?.faultcode || !Array.isArray(dados?.movimentos)) {
-        const codigo = String(dados?.faultcode || 'sem código')
-          .replace(/[^a-zA-Z0-9_.: -]/g, '')
-          .slice(0, 80);
+        if (!resposta.ok || dados?.faultcode || !Array.isArray(dados?.movimentos)) {
+          const codigo = String(dados?.faultcode || 'sem código')
+            .replace(/[^a-zA-Z0-9_.: -]/g, '')
+            .slice(0, 80);
 
-        throw new Error(
-          'Consulta de títulos ao Omie: HTTP ' + resposta.status +
-          ', código ' + codigo + '.'
-        );
-      }
-
-      if (
-        pagina === 1 &&
-        dados.nTotRegistros === 0 &&
-        dados.movimentos.length === 0
-      ) {
-        return { receber, pagar };
-      }
-
-      if (
-        dados.nPagina !== pagina ||
-        !Number.isSafeInteger(dados.nTotPaginas) ||
-        dados.nTotPaginas < pagina ||
-        dados.movimentos.length === 0
-      ) {
-        throw new Error('O Omie retornou uma página incompleta.');
-      }
-
-      for (const mov of dados.movimentos) {
-        const d = mov?.detalhes;
-        const r = mov?.resumo;
-        const dataTitulo = porVencimento ? d?.dDtVenc : d?.dDtPrevisao;
-        const partes = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(dataTitulo || '');
-        const dia = partes ? partes[3] + '-' + partes[2] + '-' + partes[1] : '';
-        
-        if (
-          !d ||
-          String(d.nCodCC) !== conta ||
-          !dia ||
-          dia < inicio ||
-          dia > fim ||
-          !['P', 'R'].includes(d.cNatureza) ||
-          !d.nCodTitulo
-        ) {
-          throw new Error('Um título não corresponde aos filtros da consulta.');
+          throw new Error(
+            'Consulta de títulos ao Omie: HTTP ' + resposta.status +
+            ', código ' + codigo + '.'
+          );
         }
 
-        const chave = d.cNatureza + ':' + d.nCodTitulo;
-
-        if (vistos.has(chave)) {
-          throw new Error('O Omie repetiu um título. Consulte novamente mais tarde.');
+        if (pagina === 1 && dados.nTotRegistros === 0 && !dados.movimentos.length) {
+          break;
         }
-        vistos.add(chave);
-        if (!incluirProvisoes && d.cTipo === 'PROV') continue;
 
-        if (d.cStatus === 'CANCELADO' || r?.cLiquidado === 'S') continue;
+        if (pagina === 1) {
+          totalEsperado = dados.nTotRegistros;
+          paginasEsperadas = dados.nTotPaginas;
+        }
 
         if (
-          r?.cLiquidado !== 'N' ||
-          !Number.isFinite(r.nValAberto) ||
-          r.nValAberto < 0
+          dados.nPagina !== pagina ||
+          !Number.isSafeInteger(totalEsperado) || totalEsperado < 1 ||
+          !Number.isSafeInteger(paginasEsperadas) || paginasEsperadas < pagina ||
+          dados.nTotRegistros !== totalEsperado ||
+          dados.nTotPaginas !== paginasEsperadas ||
+          !dados.movimentos.length
         ) {
-          throw new Error('Um título veio sem saldo em aberto válido.');
+          throw new Error('O Omie retornou uma lista de títulos incompleta.');
         }
 
-        const centavos = Math.round(r.nValAberto * 100);
-        if (centavos === 0) continue;
+        for (const mov of dados.movimentos) {
+          const d = mov?.detalhes;
+          const r = mov?.resumo;
+          const dataTitulo = porVencimento ? d?.dDtVenc : d?.dDtPrevisao;
+          const partes = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(dataTitulo || '');
+          const dia = partes ? partes[3] + '-' + partes[2] + '-' + partes[1] : '';
 
-        const grupo = d.cNatureza === 'P' ? pagar : receber;
-        grupo.total += centavos;
-        grupo.quantidade++;
-                if (!porData.has(dia)) {
-          porData.set(dia, {
-            data: dia,
-            receberCentavos: 0,
-            pagarCentavos: 0,
-            titulosReceber: 0,
-            titulosPagar: 0
-          });
+          if (
+            !d || String(d.nCodCC) !== conta ||
+            !dia || dia < inicio || dia > fim ||
+            d.cNatureza !== natureza || !d.nCodTitulo
+          ) {
+            throw new Error('Um título não corresponde aos filtros da consulta.');
+          }
+
+          const id = String(d.nCodTitulo);
+          if (vistos.has(id)) {
+            throw new Error('O Omie repetiu um título. O total não foi calculado.');
+          }
+          vistos.add(id);
+
+          if (d.cStatus === 'CANCELADO' || r?.cLiquidado === 'S') continue;
+
+          if (r?.cLiquidado !== 'N' || !Number.isFinite(r.nValAberto) || r.nValAberto < 0) {
+            throw new Error('Um título veio sem saldo em aberto válido.');
+          }
+
+          const centavos = Math.round(r.nValAberto * 100);
+          if (centavos > 0) {
+            titulos.push([dia, centavos, d.cTipo === 'PROV']);
+          }
         }
 
-        const linha = porData.get(dia);
-        if (d.cNatureza === 'P') {
-          linha.pagarCentavos += centavos;
-          linha.titulosPagar++;
-        } else {
-          linha.receberCentavos += centavos;
-          linha.titulosReceber++;
+        if (pagina === paginasEsperadas) {
+          if (vistos.size !== totalEsperado) {
+            throw new Error('A quantidade de títulos mudou durante a consulta.');
+          }
+          break;
         }
       }
 
-      if (pagina === dados.nTotPaginas) {
-        if (vistos.size !== dados.nTotRegistros) {
-          throw new Error('A quantidade de títulos mudou durante a consulta.');
-        }
+      return responder({ sucesso: true, titulos });
+    }, 'ListarMovimentos');
 
-        return { receber, pagar };
+    const dadosCache = await respostaCache.json();
+
+    if (!respostaCache.ok || dadosCache.sucesso !== true) {
+      throw new Error(dadosCache.erro || 'Não foi possível consultar os títulos.');
+    }
+
+    const grupo = { total: 0, quantidade: 0 };
+    const ehPagamento = tipoLancamento === 'CP';
+
+    for (const [dia, centavos, provisao] of dadosCache.titulos) {
+      if (provisao && !incluirProvisoes) continue;
+
+      grupo.total += centavos;
+      grupo.quantidade++;
+
+      if (!porData.has(dia)) {
+        porData.set(dia, {
+          data: dia,
+          receberCentavos: 0,
+          pagarCentavos: 0,
+          titulosReceber: 0,
+          titulosPagar: 0
+        });
+      }
+
+      const linha = porData.get(dia);
+      if (ehPagamento) {
+        linha.pagarCentavos += centavos;
+        linha.titulosPagar++;
+      } else {
+        linha.receberCentavos += centavos;
+        linha.titulosReceber++;
       }
     }
+
+    return grupo;
   }
 
   try {
-    let receber;
-    let pagar;
-
-    if (receberPorVencimento) {
-      const receitas = await consultarAbertosOmie('CR', true);
-      const despesas = await consultarAbertosOmie('CP');
-
-      receber = receitas.receber;
-      pagar = despesas.pagar;
-    } else {
-      ({ receber, pagar } = await consultarAbertosOmie('CPCR'));
-    }
+       const receber = await consultarAbertosOmie('CR', receberPorVencimento);
+    const pagar = await consultarAbertosOmie('CP');
 
     return responder({
       sucesso: true,
