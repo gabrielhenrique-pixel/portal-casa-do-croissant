@@ -1792,7 +1792,17 @@ if (
         }
 
         if (!Number.isFinite(d.nValorMovCC)) {
-          problemasBaixa.push('valor do movimento ausente ou não numérico');
+        const tipoValor = d.nValorMovCC === undefined
+          ? 'ausente'
+          : d.nValorMovCC === null
+            ? 'nulo'
+            : typeof d.nValorMovCC;
+
+        problemasBaixa.push(
+          'valor do movimento: ' + tipoValor +
+          '; vínculo bancário: ' + (d.nCodMovCC ? 'sim' : 'não') +
+          '; registro ' + (dados.movimentos.indexOf(mov) + 1) + ' da página'
+        );
         } else if (d.nValorMovCC < 0) {
           problemasBaixa.push('valor do movimento negativo');
         }
