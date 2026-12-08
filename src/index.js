@@ -1764,6 +1764,13 @@ if (
         const d = mov?.detalhes;
         const partes = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(d?.dDtPagamento || '');
         const dia = partes ? partes[3] + '-' + partes[2] + '-' + partes[1] : '';
+        const baixaSemMovimento =
+        d?.cNatureza === 'P' &&
+        d.cGrupo === 'CONTA_CORRENTE_PAG' &&
+        d.cStatus === 'PAGO' &&
+        d.nValorMovCC == null &&
+        (d.nCodMovCC == null || d.nCodMovCC === 0) &&
+        mov?.resumo?.nValPago === 0;
 
       const problemasBaixa = [];
 
@@ -1791,7 +1798,7 @@ if (
           problemasBaixa.push('código da baixa ausente');
         }
 
-        if (!Number.isFinite(d.nValorMovCC)) {
+        if (!baixaSemMovimento && !Number.isFinite(d.nValorMovCC)) {
         const tipoValor = d.nValorMovCC === undefined
           ? 'ausente'
           : d.nValorMovCC === null
@@ -1830,8 +1837,10 @@ if (
         }
 
         const linha = dias.get(dia);
-        const valor = Math.round(d.nValorMovCC * 100);
-        linha.quantidadeBaixas++;
+        const valor = baixaSemMovimento
+          ? 0
+          : Math.round(d.nValorMovCC * 100);
+          linha.quantidadeBaixas++;
 
         if (d.cNatureza === 'R') {
           linha.recebidoCentavos += valor;
