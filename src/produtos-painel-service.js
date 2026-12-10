@@ -135,97 +135,127 @@ export async function criarGrupoProduto(env, nome, usuario) {
   return { grupo };
 }
 
-async function consultarProdutosSankhya(env, codigo = '') {
-  if (codigo && !/^\d+$/.test(codigo)) {
+async function consultarProdutosOmie(env, codigo = '') {
+  const familiaPaFinalizado = '2908677332';
+
+  if (codigo && !/^\d{1,10}$/.test(codigo)) {
     throw new Error('Código de produto inválido.');
   }
 
-  if (
-    !env.SANKHYA_CLIENT_ID ||
-    !env.SANKHYA_CLIENT_SECRET ||
-    !env.SANKHYA_X_TOKEN
-  ) {
-    throw new Error(
-      'A integração com o Sankhya não está configurada.'
-    );
+  if (!env.OMIE_APP_KEY || !env.OMIE_APP_SECRET) {
+    throw new Error('A integração com o Omie não está configurada.');
   }
 
-  const autenticacao = await fetch(
-    'https://api.sankhya.com.br/authenticate',
-    {
+  async function chamarOmie(call, parametros) {
+    const resposta = await fetch('https://app.omie.com.br/api/v1/geral/produtos/', {
       method: 'POST',
-      headers: {
-        'X-Token': env.SANKHYA_X_TOKEN,
-        'Content-Type': 'application/x-www-form-urlencoded'
-      },
-      body: new URLSearchParams({
-        client_id: env.SANKHYA_CLIENT_ID,
-        client_secret: env.SANKHYA_CLIENT_SECRET,
-        grant_type: 'client_credentials'
-      }).toString()
-    }
-  );
-
-  const acesso = await autenticacao.json();
-
-  if (!autenticacao.ok || !acesso.access_token) {
-    throw new Error('Autenticação Sankhya recusada.');
-  }
-
-  const sql = `
-    SELECT
-      PRO.CODPROD,
-      PRO.DESCRPROD,
-      PRO.CODVOL,
-      PRO.ATIVO
-    FROM TGFPRO PRO
-    WHERE PRO.USOPROD = 'V'
-      ${codigo ? 'AND PRO.CODPROD = ' + codigo : ''}
-    ORDER BY PRO.DESCRPROD, PRO.CODPROD
-  `;
-
-  const resposta = await fetch(
-    'https://api.sankhya.com.br/gateway/v1/mge/service.sbr?serviceName=DbExplorerSP.executeQuery&outputType=json',
-    {
-      method: 'POST',
-      headers: {
-        Authorization: 'Bearer ' + acesso.access_token,
-        'Content-Type': 'application/json'
-      },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        serviceName: 'DbExplorerSP.executeQuery',
-        requestBody: { sql }
+        call,
+        app_key: env.OMIE_APP_KEY,
+        app_secret: env.OMIE_APP_SECRET,
+        param: [parametros]
       })
+    });
+
+    const dados = await resposta.json().catch(() => null);
+
+    if (!resposta.ok || !dados || dados.faultcode) {
+      throw new Error('Não foi possível consultar os produtos no Omie.');
     }
-  );
 
-  const dados = await resposta.json();
-
-  if (
-    !resposta.ok ||
-    String(dados.status) === '0' ||
-    !Array.isArray(dados.responseBody?.rows)
-  ) {
-    throw new Error(
-      dados.statusMessage ||
-      'Não foi possível consultar os produtos.'
-    );
+    return dados;
   }
 
-  return dados.responseBody.rows.map(linha => ({
-    codigoProduto: String(linha[0]),
+  function normalizarProduto(item) {
+    const codigoProduto = String(item?.codigo ?? '').trim();
+    const codigoProdutoOmie = String(item?.codigo_produto ?? '').trim();
+    const produto = String(item?.descricao ?? '').trim();
+    const unidade = String(item?.unidade ?? '').trim().toUpperCase();
 
-    produto: String(linha[1] || '').trim(),
+    if (
+      String(item?.codigo_familia) !== familiaPaFinalizado ||
+      !/^\d{1,10}$/.test(codigoProduto) ||
+      !/^[1-9]\d*$/.test(codigoProdutoOmie) ||
+      !produto || !unidade ||
+      !['S', 'N'].includes(item.inativo)
+    ) {
+      throw new Error('Um produto do Omie veio com cadastro incompleto ou fora da família PA FINALIZADO.');
+    }
 
-    unidadeSankhya: String(linha[2] || '')
-      .trim()
-      .toUpperCase(),
+    return {
+      codigoProduto,
+      codigoProdutoOmie,
+      produto,
+      // Nomes mantidos por compatibilidade com a tela e o banco atuais.
+      unidadeSankhya: unidade,
+      ativoSankhya: item.inativo === 'N'
+    };
+  }
 
-    ativoSankhya: String(linha[3] || '')
-      .trim()
-      .toUpperCase() === 'S'
-  }));
+  if (codigo) {
+    const item = await chamarOmie('ConsultarProduto', { codigo });
+
+    if (
+      String(item.codigo ?? '').trim() !== codigo ||
+      String(item.codigo_familia) !== familiaPaFinalizado
+    ) {
+      return [];
+    }
+
+    return [normalizarProduto(item)];
+  }
+
+  const produtos = [];
+  const codigos = new Set();
+  let totalPaginas = 1;
+  let totalRegistros = 0;
+
+  for (let pagina = 1; pagina <= totalPaginas; pagina++) {
+    const dados = await chamarOmie('ListarProdutos', {
+      pagina,
+      registros_por_pagina: 50,
+      filtrar_apenas_familia: familiaPaFinalizado,
+      filtrar_apenas_omiepdv: 'N',
+      apenas_importado_api: 'N'
+    });
+
+    if (pagina === 1) {
+      totalPaginas = dados.total_de_paginas;
+      totalRegistros = dados.total_de_registros;
+    }
+
+    if (
+      dados.pagina !== pagina ||
+      !Number.isSafeInteger(totalPaginas) || totalPaginas < 1 ||
+      !Number.isSafeInteger(totalRegistros) || totalRegistros < 1 ||
+      dados.total_de_paginas !== totalPaginas ||
+      dados.total_de_registros !== totalRegistros ||
+      !Array.isArray(dados.produto_servico_cadastro) ||
+      !dados.produto_servico_cadastro.length
+    ) {
+      throw new Error('O Omie não confirmou a lista completa da família PA FINALIZADO.');
+    }
+
+    for (const item of dados.produto_servico_cadastro) {
+      const produto = normalizarProduto(item);
+
+      if (codigos.has(produto.codigoProduto)) {
+        throw new Error('O Omie retornou um código de produto duplicado.');
+      }
+
+      codigos.add(produto.codigoProduto);
+      produtos.push(produto);
+    }
+  }
+
+  if (produtos.length !== totalRegistros) {
+    throw new Error('A quantidade de produtos não confere com o total do Omie.');
+  }
+
+  return produtos.sort((a, b) => a.produto.localeCompare(b.produto, 'pt-BR'));
 }
+
 
 function juntarConfiguracao(produto, configuracao) {
   const pacotes = Number(configuracao?.pacotes_por_caixa);
