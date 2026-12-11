@@ -1,4 +1,8 @@
-import { carregarClientesRentabilidade } from './clientes-rentabilidade.js';
+import {
+  carregarClientesRentabilidade,
+  carregarCadastroClientesOmie
+} from './clientes-rentabilidade.js';
+import { listarNotasVendaOmie } from './vendas-monitoramento-service.js';
 import { listarCmvProdutosConfigurados } from './produtos-painel-service.js';
 
 const IMPOSTOS_PADRAO = 0.12;
@@ -55,6 +59,118 @@ export function converterNotaVendaOmieEmLinhasSku(nota) {
       Math.round(st * 100) / 100
     ];
   });
+}
+
+export async function carregarLinhasRentabilidadeOmie(env, inicio, fim) {
+  const consulta = await listarNotasVendaOmie(
+    env,
+    inicio,
+    fim,
+    converterNotaVendaOmieEmLinhasSku
+  );
+
+  if (consulta.error) return consulta;
+
+  const linhas = [];
+
+  for (const [, totalNotaCentavos, itens] of consulta.notas) {
+    if (!Array.isArray(itens) || itens.length === 0) {
+      return { error: 'Uma nota do Omie veio sem itens.', status: 502 };
+    }
+
+    const totalItensCentavos = itens.reduce(
+      (soma, item) =>
+        soma + Math.round(item[7] * 100) + Math.round(item[8] * 100),
+      0
+    );
+
+    if (totalItensCentavos !== totalNotaCentavos) {
+      return {
+        error: 'A soma dos itens não confere com o faturamento da nota ' + itens[0][1] + '.',
+        status: 502
+      };
+    }
+
+    for (const item of itens) linhas.push(item);
+  }
+
+  return {
+    linhas,
+    consultadoEm: consulta.consultadoEm,
+    dadosDesatualizados: consulta.desatualizado
+  };
+}
+
+export async function listarRentabilidadeSkuOmie(request, env, session) {
+  if (!session) {
+    return responderJson({ error: 'Acesso não autorizado.' }, 403);
+  }
+
+  if (!env.OMIE_APP_KEY || !env.OMIE_APP_SECRET) {
+    return responderJson({ error: 'A integração com o Omie não está configurada.' }, 503);
+  }
+
+  const parametros = new URL(request.url).searchParams;
+  const hoje = new Date();
+  const mesAnterior = new Date(hoje);
+  mesAnterior.setMonth(mesAnterior.getMonth() - 1);
+
+  const inicio = parametros.get('inicio') || mesAnterior.toISOString().slice(0, 10);
+  const fim = parametros.get('fim') || hoje.toISOString().slice(0, 10);
+
+  const dataValida = texto => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(texto)) return false;
+    const data = new Date(texto + 'T00:00:00Z');
+    return Number.isFinite(data.getTime()) && data.toISOString().slice(0, 10) === texto;
+  };
+
+  if (!dataValida(inicio) || !dataValida(fim) || inicio > fim) {
+    return responderJson({ error: 'Informe um período válido.' }, 400);
+  }
+
+  try {
+    const [vendas, clientesLegados, cmvPorProduto] = await Promise.all([
+      carregarLinhasRentabilidadeOmie(env, inicio, fim),
+      carregarClientesRentabilidade(env),
+      listarCmvProdutosConfigurados(env)
+    ]);
+
+    if (vendas.error) {
+      return responderJson({ error: vendas.error }, vendas.status || 502);
+    }
+
+    const cadastro = await carregarCadastroClientesOmie(env, clientesLegados);
+    const clientesPorCodigo = new Map(
+      cadastro.clientes.map(cliente => [String(cliente.codigoOmie), cliente])
+    );
+
+    const items = vendas.linhas
+      .map(linha => ({
+        ...calcularLinhaRentabilidadeSku(linha, clientesPorCodigo, cmvPorProduto),
+        investimentos: null,
+        cmvConfigurado: cmvPorProduto.has(linha[4])
+      }))
+      .sort((a, b) =>
+        b.data.localeCompare(a.data) || b.numeroNota.localeCompare(a.numeroNota)
+      );
+
+    return responderJson({
+      origem: 'omie',
+      inicio,
+      fim,
+      totalItens: items.length,
+      investimentosIntegrados: false,
+      resultadoParcial: true,
+      consultadoEm: vendas.consultadoEm,
+      dadosDesatualizados: vendas.dadosDesatualizados,
+      items
+    });
+  } catch (error) {
+    console.error('Falha na consulta da rentabilidade SKU no Omie:', error);
+    return responderJson({
+      error: 'Não foi possível consultar a rentabilidade SKU no Omie.'
+    }, 502);
+  }
 }
 
 export async function listarRentabilidadeSkuSankhya(request, env, session) {
