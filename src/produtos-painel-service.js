@@ -309,7 +309,7 @@ export async function listarCadastroProdutos(env) {
     cadastro,
     grupos
   ] = await Promise.all([
-    consultarProdutosSankhya(env),
+        consultarProdutosOmie(env),
 
     env.DB.prepare(`
       SELECT *
@@ -431,7 +431,7 @@ export async function salvarConfiguracaoProduto(
     );
   }
 
-  const [produto] = await consultarProdutosSankhya(
+    const [produto] = await consultarProdutosOmie(
     env,
     codigo
   );
