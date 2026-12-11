@@ -686,7 +686,8 @@ linha.appendChild(celula(
           linha.appendChild(celula(negativo(rede.custoContrato), moeda(rede.custoContrato)));
           linha.appendChild(celula('', percentual(rede.percentualComissao)));
           linha.appendChild(celula(negativo(rede.custoComissao), moeda(rede.custoComissao)));
-          linha.appendChild(celula('', 'Não integrado'));
+          linha.appendChild(celula(negativo(rede.investimentos), moeda(rede.investimentos)));
+          linha.appendChild(celula(negativo(total.investimentos), moeda(total.investimentos)));
           linha.appendChild(celula('', 'Não integrado'));
           linha.appendChild(celula(negativo(rede.resultadoFinal), moeda(rede.resultadoFinal)));
           linha.appendChild(celula(classeMargem(rede.margem), percentual(rede.margem)));
@@ -785,7 +786,7 @@ linha.appendChild(celula(
   linha.appendChild(celula(negativo(total.custoContrato), moeda(total.custoContrato)));
   linha.appendChild(celula('total-vazio', ''));
   linha.appendChild(celula(negativo(total.custoComissao), moeda(total.custoComissao)));
-  linha.appendChild(celula('', 'Não integrado'));
+  linha.appendChild(celula(negativo(total.investimentos), moeda(total.investimentos)));
   linha.appendChild(celula('', 'Não integrado'));
   linha.appendChild(celula(negativo(total.resultadoFinal), moeda(total.resultadoFinal)));
   linha.appendChild(celula(classeMargem(margem), percentual(margem)));
