@@ -437,7 +437,7 @@ export function contratosRedePage() {
           'Período consultado: ' +
           dataBR(dados.inicio) + ' a ' + dataBR(dados.fim) +
           (dados.resultadoParcial
-            ? ' · Resultado parcial: investimentos e frete não integrados.'
+            ? ' · Resultado parcial: frete não rateado por rede.'
             : '');
 
         history.replaceState(
