@@ -1202,36 +1202,39 @@ function render(d) {
       );
     }
 
-    var respostaMesAtual = await fetch(
-      '/api/rentabilidade/dashboard?inicio=' +
-        encodeURIComponent(inicioMesAtual) +
-        '&fim=' +
-        encodeURIComponent(fimMesAtual)
-    );
+       render(dados);
 
-    var dadosMesAtual = await respostaMesAtual.json();
+    try {
+      var dadosMesAtual = dados;
 
-    if (!respostaMesAtual.ok) {
-      throw Error(
-        dadosMesAtual.error ||
-          'Não foi possível carregar o faturamento do mês atual.'
-      );
-    }
+      if (inicio !== inicioMesAtual || fim !== fimMesAtual) {
+        var parametrosMes = new URLSearchParams({
+          inicio: inicioMesAtual,
+          fim: fimMesAtual
+        });
 
-    var redesMesAtual = Array.isArray(dadosMesAtual.redes)
-      ? dadosMesAtual.redes
-      : [];
-
-    var faturamentoMesAtual = typeof dadosMesAtual.faturamentoGeral === 'number'
-      ? n(dadosMesAtual.faturamentoGeral)
-      : redesMesAtual.reduce(
-          function(total, rede) {
-            return total + n(rede.faturamentoBruto);
-          },
-          0
+        var respostaMesAtual = await fetch(
+          '/api/rentabilidade/dashboard?' + parametrosMes.toString()
         );
 
-    render(dados);
+        if (!respostaMesAtual.ok) {
+          throw new Error('Não foi possível atualizar a meta mensal.');
+        }
+
+        dadosMesAtual = await respostaMesAtual.json();
+      }
+
+      if (typeof dadosMesAtual.faturamentoGeral !== 'number') {
+        throw new Error('O faturamento mensal não foi retornado.');
+      }
+
+      atualizarVelocimetro(dadosMesAtual.faturamentoGeral);
+    } catch {
+      var estadoPainel = $('estado');
+      estadoPainel.textContent +=
+        (estadoPainel.textContent ? ' · ' : '') +
+        'Meta mensal não atualizada. Os dados do período já foram exibidos.';
+    }
     atualizarVelocimetro(faturamentoMesAtual);
   } catch (erro) {
     $('estado').textContent = erro.message;
