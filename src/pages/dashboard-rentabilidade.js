@@ -1235,7 +1235,6 @@ function render(d) {
         (estadoPainel.textContent ? ' · ' : '') +
         'Meta mensal não atualizada. Os dados do período já foram exibidos.';
     }
-    atualizarVelocimetro(faturamentoMesAtual);
   } catch (erro) {
     $('estado').textContent = erro.message;
     $('estado').className = 'estado erro';
