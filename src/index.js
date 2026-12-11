@@ -69,7 +69,10 @@ import {carregarClientesRentabilidade,
         cadastrarRedeRentabilidade
        } from './clientes-rentabilidade.js';
 import { margemRedePage } from './pages/margem-rede.js';
-import { listarMargemRedeOmie } from './margem-rede-service.js';
+import {
+  listarMargemRedeOmie,
+  consultarFreteTotalOmie
+} from './margem-rede-service.js';
 import {
   consultarDashboardCache,
   lerEvolucaoSalva
@@ -3816,6 +3819,37 @@ if (
 
   if (!session) {
     return json({ error: 'Sessão não encontrada.' }, 401);
+  }
+
+    if (url.searchParams.get('parte') === 'frete') {
+    const inicio = url.searchParams.get('inicio') || '';
+    const fim = url.searchParams.get('fim') || '';
+
+    const dataValida = valor => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(valor)) return false;
+      const data = new Date(valor + 'T00:00:00Z');
+      return Number.isFinite(data.getTime()) &&
+        data.toISOString().slice(0, 10) === valor;
+    };
+
+    if (!dataValida(inicio) || !dataValida(fim) || inicio > fim) {
+      return json({ erro: 'Informe um período válido para o frete.' }, 400);
+    }
+
+    return comCacheExtratoFluxoOmie(
+      env,
+      JSON.stringify(['frete-rentabilidade-v1', inicio, fim]),
+      async () => {
+        try {
+          const freteTotal = await consultarFreteTotalOmie(env, inicio, fim);
+          return json({ sucesso: true, freteTotal });
+        } catch (erro) {
+          console.error('Falha no Frete Total:', erro.message);
+          return json({ sucesso: false, erro: 'Frete Total indisponível.' }, 502);
+        }
+      },
+      'FreteRentabilidade'
+    );
   }
 
   return consultarDashboardCache(
