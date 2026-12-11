@@ -144,6 +144,7 @@ export function clientesRentabilidadePage() {
 (function () {
   var clientes = [];
   var redes = [];
+  var podeEditarCadastro = false;
   var selecionados = new Set();
   var filtros = {};
   var ordenacao = { campo: 'cliente', direcao: 'asc' };
@@ -252,7 +253,7 @@ export function clientesRentabilidadePage() {
   }
 
   function podeSelecionarCliente(cliente) {
-    return !$('sincronizar').hidden && !cliente.vinculoPendente;
+      return podeEditarCadastro && Boolean(cliente.codigoOmie);
   }
 
   function render() {
@@ -263,9 +264,7 @@ export function clientesRentabilidadePage() {
     $('linhas').innerHTML = dados.length
       ? dados.map(function (cliente) {
         var editavel = podeSelecionarCliente(cliente);
-        var codigoExibido = cliente.vinculoPendente
-          ? cliente.codigoOmie
-          : cliente.codigoParceiro;
+        var codigoExibido = cliente.codigoOmie;
 
         return '<tr>' +
           '<td class="centro"><input class="selecionar" type="checkbox" data-codigo="' +
@@ -278,7 +277,7 @@ export function clientesRentabilidadePage() {
           '<td class="numero">' + pct(cliente.percentualContrato) + '</td>' +
           '<td class="numero">' + pct(cliente.percentualPromotoria) + '</td>' +
           '<td class="numero">' + pct(cliente.percentualComissao) + '</td>' +
-          '<td>' + esc(cliente.vinculoPendente ? 'VÍNCULO PENDENTE' : (cliente.rede || 'SEM REDE')) + '</td>' +
+          '<td>' + esc(cliente.rede || '—') + '</td>' +
           '</tr>';
       }).join('')
       : '<tr><td class="vazio" colspan="7">Nenhum cliente encontrado.</td></tr>';
@@ -492,6 +491,8 @@ async function cadastrarNovaRede(evento) {
 
       $('sincronizar').hidden = dados.canSync !== true;
 
+      podeEditarCadastro = dados.canEdit === true;
+
       var codigosEditaveis = new Set(
         clientes.filter(podeSelecionarCliente).map(function (cliente) {
           return cliente.codigoParceiro;
@@ -510,7 +511,7 @@ async function cadastrarNovaRede(evento) {
       $('estado').className = 'estado';
       $('estado').textContent = dados.sincronizadoEm
         ? clientes.length + ' clientes do Omie • ' +
-          (dados.pendentes || 0) + ' com vínculo pendente.'
+             (dados.semConfiguracao || 0) + ' sem configuração inicial.'
         : 'Nenhuma lista do Omie foi sincronizada ainda.';
 
       render();
