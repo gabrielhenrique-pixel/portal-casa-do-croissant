@@ -163,6 +163,114 @@ export async function listarClientesElegiveisOmie(env) {
   return clientes;
 }
 
+async function garantirCadastroOmieSeparado(env) {
+  await env.DB.prepare(`
+    CREATE TABLE IF NOT EXISTS rentabilidade_cadastro_omie (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      clientes_json TEXT NOT NULL,
+      sincronizado_em TEXT NOT NULL
+    )
+  `).run();
+}
+
+export async function sincronizarCadastroClientesOmie(env) {
+  const clientes = await listarClientesElegiveisOmie(env);
+
+  if (!clientes.length) {
+    throw new Error('Nenhum cliente com as duas tags foi confirmado. O cadastro anterior foi mantido.');
+  }
+
+  await garantirCadastroOmieSeparado(env);
+
+  const sincronizadoEm = new Date().toISOString();
+
+  await env.DB.prepare(`
+    INSERT INTO rentabilidade_cadastro_omie (
+      id, clientes_json, sincronizado_em
+    )
+    VALUES (1, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      clientes_json = excluded.clientes_json,
+      sincronizado_em = excluded.sincronizado_em
+  `).bind(JSON.stringify(clientes), sincronizadoEm).run();
+
+  return { totalSincronizado: clientes.length, sincronizadoEm };
+}
+
+export async function carregarCadastroClientesOmie(env, clientesLegados) {
+  await garantirCadastroOmieSeparado(env);
+
+  const salvo = await env.DB.prepare(`
+    SELECT clientes_json, sincronizado_em
+    FROM rentabilidade_cadastro_omie
+    WHERE id = 1
+  `).first();
+
+  if (!salvo) {
+    return { clientes: [], sincronizadoEm: null, pendentes: 0 };
+  }
+
+  const clientesOmie = JSON.parse(salvo.clientes_json);
+  const legadosPorCodigo = new Map(
+    clientesLegados.map(item => [String(item.codigoParceiro).trim(), item])
+  );
+  const ocorrencias = new Map();
+
+  for (const item of clientesOmie) {
+    const codigo = item.codigoIntegracao;
+
+    if (codigo) {
+      ocorrencias.set(codigo, (ocorrencias.get(codigo) || 0) + 1);
+    }
+  }
+
+  const normalizarNome = nome => String(nome ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+
+  let pendentes = 0;
+
+  const clientes = clientesOmie.map(item => {
+    const codigo = item.codigoIntegracao;
+    const legado = codigo ? legadosPorCodigo.get(codigo) : null;
+    const nome = normalizarNome(item.cliente);
+
+    if (
+      legado &&
+      ocorrencias.get(codigo) === 1 &&
+      nome &&
+      nome === normalizarNome(legado.cliente)
+    ) {
+      return {
+        ...legado,
+        cliente: item.cliente,
+        codigoOmie: item.codigoOmie,
+        vinculoPendente: false
+      };
+    }
+
+    pendentes++;
+
+    return {
+      codigoParceiro: 'omie:' + item.codigoOmie,
+      codigoOmie: item.codigoOmie,
+      cliente: item.cliente || 'Cliente sem nome cadastrado',
+      rede: '',
+      percentualContrato: null,
+      percentualPromotoria: null,
+      percentualComissao: null,
+      vinculoPendente: true
+    };
+  });
+
+  clientes.sort((a, b) => a.cliente.localeCompare(b.cliente, 'pt-BR'));
+
+  return { clientes, sincronizadoEm: salvo.sincronizado_em, pendentes };
+}
+
 
 function camposDaLinhaSankhya(linha) {
   if (Array.isArray(linha)) return linha;
