@@ -73,7 +73,7 @@ export function clientesRentabilidadePage() {
 
   <section class="barra">
     <input id="busca" class="busca" placeholder="Pesquisar código, cliente, rede ou percentual">
-    <button id="sincronizar" class="botao verde" type="button"hidden>Sincronizar Sankhya</button>
+     <button id="sincronizar" class="botao verde" type="button" hidden>Sincronizar Omie</button>
     <button id="editar" class="botao" type="button" disabled>Editar selecionados</button>
     <strong id="contagem" class="contagem">Carregando...</strong>
   </section>
@@ -239,8 +239,9 @@ export function clientesRentabilidadePage() {
 
     $('cabecalho').innerHTML = html;
 
-    var exibidos = lista();
+    var exibidos = lista().filter(podeSelecionarCliente);
 
+    $('todos').disabled = exibidos.length === 0;
     $('todos').checked =
       exibidos.length > 0 &&
       exibidos.every(function (cliente) {
@@ -250,6 +251,10 @@ export function clientesRentabilidadePage() {
     $('editar').disabled = selecionados.size === 0;
   }
 
+  function podeSelecionarCliente(cliente) {
+    return !$('sincronizar').hidden && !cliente.vinculoPendente;
+  }
+
   function render() {
     var dados = lista();
 
@@ -257,17 +262,23 @@ export function clientesRentabilidadePage() {
 
     $('linhas').innerHTML = dados.length
       ? dados.map(function (cliente) {
+        var editavel = podeSelecionarCliente(cliente);
+        var codigoExibido = cliente.vinculoPendente
+          ? cliente.codigoOmie
+          : cliente.codigoParceiro;
+
         return '<tr>' +
           '<td class="centro"><input class="selecionar" type="checkbox" data-codigo="' +
-          esc(cliente.codigoParceiro) + '" ' +
-          (selecionados.has(cliente.codigoParceiro) ? 'checked' : '') +
+          esc(cliente.codigoParceiro) + '"' +
+          (editavel ? '' : ' disabled') +
+          (editavel && selecionados.has(cliente.codigoParceiro) ? ' checked' : '') +
           '></td>' +
-          '<td>' + esc(cliente.codigoParceiro) + '</td>' +
+          '<td>' + esc(codigoExibido) + '</td>' +
           '<td>' + esc(cliente.cliente) + '</td>' +
           '<td class="numero">' + pct(cliente.percentualContrato) + '</td>' +
           '<td class="numero">' + pct(cliente.percentualPromotoria) + '</td>' +
           '<td class="numero">' + pct(cliente.percentualComissao) + '</td>' +
-          '<td>' + esc(cliente.rede || 'SEM REDE') + '</td>' +
+          '<td>' + esc(cliente.vinculoPendente ? 'VÍNCULO PENDENTE' : (cliente.rede || 'SEM REDE')) + '</td>' +
           '</tr>';
       }).join('')
       : '<tr><td class="vazio" colspan="7">Nenhum cliente encontrado.</td></tr>';
@@ -276,7 +287,6 @@ export function clientesRentabilidadePage() {
       dados.length + ' exibido(s) • ' +
       selecionados.size + ' selecionado(s)';
   }
-
   function abrirFiltro(campo, botao) {
     if (aberto) aberto.remove();
 
@@ -463,96 +473,71 @@ async function cadastrarNovaRede(evento) {
 }
 
   async function carregar() {
-  try {
-    $('estado').textContent = 'Carregando cadastro...';
+    try {
+      $('estado').textContent = 'Carregando cadastro...';
 
-    var resposta = await fetch('/api/rentabilidade/clientes', {
-      credentials: 'same-origin'
-    });
-
-    var dados = await resposta.json();
-
-    if (!resposta.ok) {
-      throw new Error(dados.error || 'Não foi possível carregar os clientes.');
-    }
-
-    if (dados.canSync) {
-      $('estado').textContent = 'Sincronizando clientes com o Sankhya...';
-
-      var respostaSync = await fetch(
-        '/api/rentabilidade/clientes/sincronizar',
-        {
-          method: 'POST',
-          credentials: 'same-origin'
-        }
-      );
-
-      var dadosSync = await respostaSync.json();
-
-      if (!respostaSync.ok) {
-        throw new Error(
-          dadosSync.error || 'Não foi possível sincronizar os clientes.'
-        );
-      }
-
-      resposta = await fetch('/api/rentabilidade/clientes', {
-        credentials: 'same-origin'
+      var resposta = await fetch('/api/rentabilidade/clientes', {
+        credentials: 'same-origin',
+        cache: 'no-store'
       });
 
-      dados = await resposta.json();
+      var dados = await resposta.json();
 
       if (!resposta.ok) {
         throw new Error(dados.error || 'Não foi possível carregar os clientes.');
       }
 
-      $('estado').textContent =
-        dadosSync.totalSincronizado +
-        ' clientes sincronizados com o Sankhya.';
-    } else {
-      $('estado').textContent = 'Cadastro atualizado.';
+      clientes = dados.clientes || [];
+      redes = dados.redes || [];
+
+      $('sincronizar').hidden = dados.canSync !== true;
+
+      var codigosEditaveis = new Set(
+        clientes.filter(podeSelecionarCliente).map(function (cliente) {
+          return cliente.codigoParceiro;
+        })
+      );
+
+      selecionados.forEach(function (codigo) {
+        if (!codigosEditaveis.has(codigo)) selecionados.delete(codigo);
+      });
+
+      preencherOpcoesRedes();
+
+      $('formNovaRede').style.display =
+        dados.canCadastrarRede ? 'flex' : 'none';
+
+      $('estado').className = 'estado';
+      $('estado').textContent = dados.sincronizadoEm
+        ? clientes.length + ' clientes do Omie • ' +
+          (dados.pendentes || 0) + ' com vínculo pendente.'
+        : 'Nenhuma lista do Omie foi sincronizada ainda.';
+
+      render();
+    } catch (erro) {
+      $('estado').textContent = erro.message;
+      $('estado').className = 'estado erro';
     }
-
-    clientes = dados.clientes || [];
-    redes = dados.redes || [];
-
-    preencherOpcoesRedes();
-
-    $('formNovaRede').style.display =
-    dados.canCadastrarRede ? 'flex' : 'none';
-
-    $('estado').className = 'estado';
-
-    render();
-  } catch (erro) {
-    $('estado').textContent = erro.message;
-    $('estado').className = 'estado erro';
   }
-}
 
   async function sincronizar() {
     var botao = $('sincronizar');
+    if (botao.disabled || botao.hidden) return;
 
     botao.disabled = true;
     botao.textContent = 'Sincronizando...';
 
     try {
-      var resposta = await fetch(
-        '/api/rentabilidade/clientes/sincronizar',
-        {
-          method: 'POST',
-          credentials: 'same-origin'
-        }
-      );
+      var resposta = await fetch('/api/rentabilidade/clientes/sincronizar', {
+        method: 'POST',
+        credentials: 'same-origin'
+      });
 
       var dados = await resposta.json();
 
       if (!resposta.ok) {
-        throw new Error(dados.error || 'Não foi possível sincronizar.');
+        throw new Error(dados.error || 'Não foi possível sincronizar com o Omie.');
       }
-
-      $('estado').textContent =
-        dados.totalSincronizado +
-        ' clientes ativos sincronizados pelo Sankhya.';
 
       await carregar();
     } catch (erro) {
@@ -560,7 +545,7 @@ async function cadastrarNovaRede(evento) {
       $('estado').className = 'estado erro';
     } finally {
       botao.disabled = false;
-      botao.textContent = 'Sincronizar Sankhya';
+      botao.textContent = 'Sincronizar Omie';
     }
   }
 
@@ -684,7 +669,7 @@ async function cadastrarNovaRede(evento) {
   $('cabecalho').addEventListener('change', function (evento) {
     if (evento.target.id !== 'todos') return;
 
-    lista().forEach(function (cliente) {
+    lista().filter(podeSelecionarCliente).forEach(function (cliente) {
       if (evento.target.checked) {
         selecionados.add(cliente.codigoParceiro);
       } else {
