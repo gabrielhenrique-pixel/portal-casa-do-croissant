@@ -61,6 +61,7 @@ import { salvarClassificacaoCompetencia } from './dre-competencia-classificacao.
 import {carregarClientesRentabilidade,
         atualizarPercentuaisClienteRentabilidade,
         atualizarClientesRentabilidadeEmLote,
+        listarClientesElegiveisOmie,
         sincronizarClientesRentabilidadeSankhya,
         REDES_RENTABILIDADE,
         listarRedesRentabilidade,
@@ -4080,6 +4081,62 @@ if (url.pathname === '/api/rentabilidade/clientes' && request.method === 'GET') 
 
   try {
     const clientes = await carregarClientesRentabilidade(env);
+
+        if (url.searchParams.get('conferirOmie') === '1') {
+      if (!acesso.permissions.update) {
+        return json({ error: 'Acesso não autorizado.' }, 403);
+      }
+
+      const clientesOmie = await listarClientesElegiveisOmie(env);
+      const porCodigoAntigo = new Map(
+        clientes.map(item => [String(item.codigoParceiro).trim(), item])
+      );
+      const ocorrencias = new Map();
+
+      for (const item of clientesOmie) {
+        const codigo = item.codigoIntegracao;
+        if (codigo) ocorrencias.set(codigo, (ocorrencias.get(codigo) || 0) + 1);
+      }
+
+      const normalizarNome = nome => String(nome ?? '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim();
+
+      const resumo = {
+        elegiveis: clientesOmie.length,
+        codigoEncontradoNoPortal: 0,
+        nomesDiferentesNoMesmoCodigo: 0,
+        semCodigoIntegracao: 0,
+        codigoNaoEncontrado: 0,
+        cadastrosComCodigoDuplicado: 0
+      };
+
+      for (const item of clientesOmie) {
+        const codigo = item.codigoIntegracao;
+
+        if (!codigo) {
+          resumo.semCodigoIntegracao++;
+        } else if (ocorrencias.get(codigo) > 1) {
+          resumo.cadastrosComCodigoDuplicado++;
+        } else if (!porCodigoAntigo.has(codigo)) {
+          resumo.codigoNaoEncontrado++;
+        } else {
+          resumo.codigoEncontradoNoPortal++;
+
+          if (normalizarNome(item.cliente) !==
+              normalizarNome(porCodigoAntigo.get(codigo).cliente)) {
+            resumo.nomesDiferentesNoMesmoCodigo++;
+          }
+        }
+      }
+
+      const resposta = json(resumo);
+      resposta.headers.set('Cache-Control', 'no-store');
+      return resposta;
+    }
 
     return json({
   total: clientes.length,
