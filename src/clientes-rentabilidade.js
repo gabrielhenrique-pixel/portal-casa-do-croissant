@@ -171,6 +171,18 @@ async function garantirCadastroOmieSeparado(env) {
       sincronizado_em TEXT NOT NULL
     )
   `).run();
+
+  await env.DB.prepare(`
+    CREATE TABLE IF NOT EXISTS rentabilidade_clientes_config_omie (
+      codigo_omie TEXT PRIMARY KEY NOT NULL,
+      rede TEXT NOT NULL DEFAULT '',
+      percentual_contrato REAL CHECK (percentual_contrato BETWEEN 0 AND 1),
+      percentual_promotoria REAL CHECK (percentual_promotoria BETWEEN 0 AND 1),
+      percentual_comissao REAL CHECK (percentual_comissao BETWEEN 0 AND 1),
+      updated_at TEXT NOT NULL,
+      updated_by TEXT NOT NULL
+    )
+  `).run();
 }
 
 export async function sincronizarCadastroClientesOmie(env) {
@@ -183,11 +195,45 @@ export async function sincronizarCadastroClientesOmie(env) {
   await garantirCadastroOmieSeparado(env);
 
   const sincronizadoEm = new Date().toISOString();
+  const legados = await carregarClientesRentabilidade(env);
+  const anterior = await carregarCadastroClientesOmie(env, legados);
+  const novo = await carregarCadastroClientesOmie(env, legados, {
+    clientes_json: JSON.stringify(clientes),
+    sincronizado_em: sincronizadoEm
+  });
+
+  const paraCopiar = new Map();
+
+  for (const item of [...anterior.clientes, ...novo.clientes]) {
+    if (item.configuracaoLegada && !paraCopiar.has(item.codigoOmie)) {
+      paraCopiar.set(item.codigoOmie, item);
+    }
+  }
+
+  const sementes = [...paraCopiar.values()];
+
+  for (let inicio = 0; inicio < sementes.length; inicio += 50) {
+    await env.DB.batch(sementes.slice(inicio, inicio + 50).map(item =>
+      env.DB.prepare(`
+        INSERT INTO rentabilidade_clientes_config_omie (
+          codigo_omie, rede, percentual_contrato, percentual_promotoria,
+          percentual_comissao, updated_at, updated_by
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(codigo_omie) DO NOTHING
+      `).bind(
+        item.codigoOmie,
+        item.rede,
+        item.percentualContrato,
+        item.percentualPromotoria,
+        item.percentualComissao,
+        sincronizadoEm,
+        'Migração Omie'
+      )
+    ));
+  }
 
   await env.DB.prepare(`
-    INSERT INTO rentabilidade_cadastro_omie (
-      id, clientes_json, sincronizado_em
-    )
+    INSERT INTO rentabilidade_cadastro_omie (id, clientes_json, sincronizado_em)
     VALUES (1, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       clientes_json = excluded.clientes_json,
@@ -197,23 +243,37 @@ export async function sincronizarCadastroClientesOmie(env) {
   return { totalSincronizado: clientes.length, sincronizadoEm };
 }
 
-export async function carregarCadastroClientesOmie(env, clientesLegados) {
+export async function carregarCadastroClientesOmie(env, clientesLegados, cadastro = null) {
   await garantirCadastroOmieSeparado(env);
 
-  const salvo = await env.DB.prepare(`
+  const salvo = cadastro ?? await env.DB.prepare(`
     SELECT clientes_json, sincronizado_em
     FROM rentabilidade_cadastro_omie
     WHERE id = 1
   `).first();
 
   if (!salvo) {
-    return { clientes: [], sincronizadoEm: null, pendentes: 0 };
+    return { clientes: [], sincronizadoEm: null, semConfiguracao: 0 };
   }
 
   const clientesOmie = JSON.parse(salvo.clientes_json);
+  const configuracoes = await env.DB.prepare(`
+    SELECT codigo_omie AS codigoOmie, rede,
+           percentual_contrato AS percentualContrato,
+           percentual_promotoria AS percentualPromotoria,
+           percentual_comissao AS percentualComissao,
+           updated_at AS atualizadoEm, updated_by AS atualizadoPor
+    FROM rentabilidade_clientes_config_omie
+  `).all();
+
+  const porCodigoOmie = new Map(
+    configuracoes.results.map(item => [item.codigoOmie, item])
+  );
+
   const legadosPorCodigo = new Map(
     clientesLegados.map(item => [String(item.codigoParceiro).trim(), item])
   );
+
   const ocorrencias = new Map();
 
   for (const item of clientesOmie) {
@@ -231,46 +291,40 @@ export async function carregarCadastroClientesOmie(env, clientesLegados) {
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
 
-  let pendentes = 0;
+  let semConfiguracao = 0;
 
   const clientes = clientesOmie.map(item => {
     const codigo = item.codigoIntegracao;
     const legado = codigo ? legadosPorCodigo.get(codigo) : null;
     const nome = normalizarNome(item.cliente);
+    const legadoConfirmado = Boolean(
+      legado && ocorrencias.get(codigo) === 1 &&
+      nome && nome === normalizarNome(legado.cliente)
+    );
 
-    if (
-      legado &&
-      ocorrencias.get(codigo) === 1 &&
-      nome &&
-      nome === normalizarNome(legado.cliente)
-    ) {
-      return {
-        ...legado,
-        cliente: item.cliente,
-        codigoOmie: item.codigoOmie,
-        vinculoPendente: false
-      };
-    }
+    const configuracaoSalva = porCodigoOmie.get(item.codigoOmie);
+    const configuracao = configuracaoSalva || (legadoConfirmado ? legado : null);
 
-    pendentes++;
+    if (!configuracao) semConfiguracao++;
 
     return {
-      codigoParceiro: 'omie:' + item.codigoOmie,
+      codigoParceiro: item.codigoOmie,
       codigoOmie: item.codigoOmie,
       cliente: item.cliente || 'Cliente sem nome cadastrado',
-      rede: '',
-      percentualContrato: null,
-      percentualPromotoria: null,
-      percentualComissao: null,
-      vinculoPendente: true
+      configuracaoLegada: !configuracaoSalva && legadoConfirmado,
+      rede: configuracao?.rede ?? '',
+      percentualContrato: configuracao?.percentualContrato ?? null,
+      percentualPromotoria: configuracao?.percentualPromotoria ?? null,
+      percentualComissao: configuracao?.percentualComissao ?? null,
+      atualizadoEm: configuracao?.atualizadoEm ?? null,
+      atualizadoPor: configuracao?.atualizadoPor ?? null
     };
   });
 
   clientes.sort((a, b) => a.cliente.localeCompare(b.cliente, 'pt-BR'));
 
-  return { clientes, sincronizadoEm: salvo.sincronizado_em, pendentes };
+  return { clientes, sincronizadoEm: salvo.sincronizado_em, semConfiguracao };
 }
-
 
 function camposDaLinhaSankhya(linha) {
   if (Array.isArray(linha)) return linha;
@@ -521,41 +575,59 @@ export async function atualizarClientesRentabilidadeEmLote(
     return { status: 400, error: error.message };
   }
 
-  await garantirCadastroClientesRentabilidade(env);
+  const legados = await carregarClientesRentabilidade(env);
+  const cadastro = await carregarCadastroClientesOmie(env, legados);
+  const porCodigoOmie = new Map(
+    cadastro.clientes.map(cliente => [cliente.codigoOmie, cliente])
+  );
+
+  if (codigos.some(codigo => !porCodigoOmie.has(codigo))) {
+    return {
+      status: 400,
+      error: 'A seleção contém clientes fora do cadastro atual do Omie. Recarregue a página.'
+    };
+  }
 
   const atualizadoEm = new Date().toISOString();
-const atualizadoPor = String(username || 'Portal').trim() || 'Portal';
-const tamanhoDoLote = 50;
+  const atualizadoPor = String(username || 'Portal').trim() || 'Portal';
+  const tamanhoDoLote = 50;
+
   for (let inicio = 0; inicio < codigos.length; inicio += tamanhoDoLote) {
     const lote = codigos.slice(inicio, inicio + tamanhoDoLote);
 
     await env.DB.batch(
-      lote.map((codigoParceiro) =>
-        env.DB.prepare(
-          'UPDATE rentabilidade_clientes SET ' +
-            'rede = CASE WHEN ? = 1 THEN ? ELSE rede END, ' +
-            'percentual_contrato = CASE WHEN ? = 1 THEN ? ELSE percentual_contrato END, ' +
-            'percentual_promotoria = CASE WHEN ? = 1 THEN ? ELSE percentual_promotoria END, ' +
-            'percentual_comissao = CASE WHEN ? = 1 THEN ? ELSE percentual_comissao END, ' +
-            'updated_at = ?, updated_by = ? ' +
-          'WHERE codigo_parceiro = ?'
-        ).bind(
-          alterarRede ? 1 : 0,
-          rede,
-          alterarDesconto ? 1 : 0,
-          desconto,
-          alterarPromotoria ? 1 : 0,
-          promotoria,
-          alterarComissao ? 1 : 0,
-          comissao,
+      lote.map(codigoOmie => {
+        const atual = porCodigoOmie.get(codigoOmie);
+
+        return env.DB.prepare(`
+          INSERT INTO rentabilidade_clientes_config_omie (
+            codigo_omie, rede, percentual_contrato, percentual_promotoria,
+            percentual_comissao, updated_at, updated_by
+          )
+          VALUES (?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(codigo_omie) DO UPDATE SET
+            rede = CASE WHEN ? = 1 THEN excluded.rede ELSE rede END,
+            percentual_contrato = CASE WHEN ? = 1 THEN excluded.percentual_contrato ELSE percentual_contrato END,
+            percentual_promotoria = CASE WHEN ? = 1 THEN excluded.percentual_promotoria ELSE percentual_promotoria END,
+            percentual_comissao = CASE WHEN ? = 1 THEN excluded.percentual_comissao ELSE percentual_comissao END,
+            updated_at = excluded.updated_at,
+            updated_by = excluded.updated_by
+        `).bind(
+          codigoOmie,
+          alterarRede ? rede : atual.rede,
+          alterarDesconto ? desconto : atual.percentualContrato,
+          alterarPromotoria ? promotoria : atual.percentualPromotoria,
+          alterarComissao ? comissao : atual.percentualComissao,
           atualizadoEm,
           atualizadoPor,
-          codigoParceiro
-        )
-      )
+          alterarRede ? 1 : 0,
+          alterarDesconto ? 1 : 0,
+          alterarPromotoria ? 1 : 0,
+          alterarComissao ? 1 : 0
+        );
+      })
     );
   }
-
   return {
     status: 200,
     totalAtualizado: codigos.length
