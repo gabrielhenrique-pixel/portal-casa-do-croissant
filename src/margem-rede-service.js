@@ -107,7 +107,7 @@ export async function consultarFreteTotalOmie(env, inicio, fim) {
       }
 
       vistos.add(id);
-      if (String(titulo.cStatus ?? '').trim().toUpperCase() === 'CANCELADO') continue;
+      if (String(titulo.cStatus ?? '').trim().toUpperCase() !== 'PAGO') continue;
 
       const rateio = Array.isArray(movimento.categorias) ? movimento.categorias : [];
       const parcelas = rateio.length
