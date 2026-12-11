@@ -62,7 +62,8 @@ import {carregarClientesRentabilidade,
         atualizarPercentuaisClienteRentabilidade,
         atualizarClientesRentabilidadeEmLote,
         listarClientesElegiveisOmie,
-        sincronizarClientesRentabilidadeSankhya,
+        carregarCadastroClientesOmie,
+        sincronizarCadastroClientesOmie,
         REDES_RENTABILIDADE,
         listarRedesRentabilidade,
         cadastrarRedeRentabilidade
@@ -4138,13 +4139,21 @@ if (url.pathname === '/api/rentabilidade/clientes' && request.method === 'GET') 
       return resposta;
     }
 
-    return json({
-  total: clientes.length,
-  redes: await listarRedesRentabilidade(env),
-  canCadastrarRede: acesso.session.role === 'Administrador',
-  clientes,
-  canSync: Boolean(acesso?.permissions?.update)
-});
+    const cadastroOmie = await carregarCadastroClientesOmie(env, clientes);
+
+    const resposta = json({
+      origem: 'omie',
+      total: cadastroOmie.clientes.length,
+      clientes: cadastroOmie.clientes,
+      pendentes: cadastroOmie.pendentes,
+      sincronizadoEm: cadastroOmie.sincronizadoEm,
+      redes: await listarRedesRentabilidade(env),
+      canCadastrarRede: acesso.session.role === 'Administrador',
+      canSync: Boolean(acesso.permissions.update)
+    });
+
+    resposta.headers.set('Cache-Control', 'no-store');
+    return resposta;
     
   } catch (error) {
     console.error('Erro ao carregar clientes:', error);
@@ -4350,35 +4359,23 @@ if (
     'update'
   );
 
-  const token = await obterTokenSankhya(env);
+   try {
+    const resultado = await sincronizarCadastroClientesOmie(env);
 
-  const linhas = await executarConsultaSankhya(
-    token,
-    [
-      'SELECT PAR.CODPARC, PAR.NOMEPARC,',
-      'NVL(PAR.DESCFIN, 0) AS DESCONTO_FINANCEIRO,',
-      'NVL(PAR.AD_COMVENDA, 0) AS COMISSAO_VENDA',
-      'FROM TGFPAR PAR',
-      "WHERE UPPER(TRIM(NVL(PAR.AD_TIPODECLIENTE, ''))) IN ('C', 'CLIENTE')",
-      "AND PAR.ATIVO = 'S'",
-      'ORDER BY PAR.NOMEPARC'
-    ].join(String.fromCharCode(10))
-  );
+    await writeAudit(
+      env,
+      usuario.username,
+      'RENTABILIDADE_CLIENTES_SINCRONIZADOS_OMIE',
+      resultado.totalSincronizado + ' clientes elegíveis sincronizados pelo Omie.'
+    );
 
-  const resultado = await sincronizarClientesRentabilidadeSankhya(
-    env,
-    linhas
-  );
-
-  await writeAudit(
-  env,
-  usuario.username,
-  'RENTABILIDADE_CLIENTES_SINCRONIZADOS',
-    resultado.totalSincronizado +
-      ' clientes ativos sincronizados pelo Sankhya.'
-  );
-
-  return json(resultado);
+    return json(resultado);
+  } catch (error) {
+    console.error('Erro ao sincronizar clientes do Omie:', error);
+    return json({
+      error: error.message || 'Não foi possível sincronizar os clientes do Omie.'
+    }, 502);
+  }
 }
 
 if (
