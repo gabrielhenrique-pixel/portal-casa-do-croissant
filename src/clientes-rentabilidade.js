@@ -150,6 +150,7 @@ export async function listarClientesElegiveisOmie(env) {
       clientes.push({
         codigoOmie,
         codigoIntegracao: String(item.codigo_cliente_integracao ?? '').trim(),
+        nomeFantasia: String(item.nome_fantasia ?? '').trim(),
         cliente: String(item.nome_fantasia ?? '').trim() ||
           String(item.razao_social ?? '').trim()
       });
@@ -310,7 +311,7 @@ export async function carregarCadastroClientesOmie(env, clientesLegados, cadastr
     return {
       codigoParceiro: item.codigoOmie,
       codigoOmie: item.codigoOmie,
-      cliente: item.cliente || 'Cliente sem nome cadastrado',
+      cliente: item.nomeFantasia || 'Sem nome fantasia',
       configuracaoLegada: !configuracaoSalva && legadoConfirmado,
       rede: configuracao?.rede ?? '',
       percentualContrato: configuracao?.percentualContrato ?? null,
