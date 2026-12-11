@@ -254,44 +254,15 @@ async function consultarTotalDevolucoesOmie(env, inicio, fim) {
   };
 }
 
-export async function testarFaturamentoVendasOmie(
-  request,
+export async function listarNotasVendaOmie(
   env,
-  vendedorObrigatorio = '',
-  incluirDevolucoes = true
+  inicio,
+  fim,
+  projetarItens = null
 ) {
-  const parametros = new URL(request.url).searchParams;
-  const inicio = parametros.get('inicio') || '';
-  const fim = parametros.get('fim') || '';
-  const formatoData = /^\d{4}-\d{2}-\d{2}$/;
+  const chaveInicio = projetarItens ? 'rentabilidade-itens-v1:' + inicio : inicio;
 
-  if (!formatoData.test(inicio) || !formatoData.test(fim) || inicio > fim) {
-    return { error: 'Informe um período válido.', status: 400 };
-  }
-
-  if (!env.OMIE_APP_KEY || !env.OMIE_APP_SECRET) {
-    return { error: 'A integração com o Omie não está configurada.', status: 503 };
-  }
-
-  const vendedores = await listarVendedoresCadastrados(env);
-  const codigoSelecionado = String(
-    vendedorObrigatorio || parametros.get('vendedor') || ''
-  ).trim();
-
-  const codigosOmiePorVinculo = new Map(
-    vendedores.map(({ codigoVendedor }) => [
-      codigoVendedor,
-      codigosLegadosMonitoramento.get(codigoVendedor) || codigoVendedor
-    ])
-  );
-
-  const codigoOmieSelecionado = codigosOmiePorVinculo.get(codigoSelecionado);
-
-  if (codigoSelecionado && !codigoOmieSelecionado) {
-    return { error: 'Vendedor não cadastrado no portal.', status: 400 };
-  }
-
-  const consulta = await usarCacheFaturamentoOmie(env, inicio, fim, async () => {
+  return usarCacheFaturamentoOmie(env, chaveInicio, fim, async () => {
     const dataBr = data => data.split('-').reverse().join('/');
     const notas = [];
     const notasVistas = new Set();
@@ -402,13 +373,56 @@ export async function testarFaturamentoVendasOmie(
         Math.round(valores.vDesc * 100) +
         Math.round(valores.vST * 100);
 
-      notas.push([codigo, centavos]);
+      if (projetarItens) {
+        notas.push([codigo, centavos, projetarItens(nota)]);
+      } else {
+        notas.push([codigo, centavos]);
+      }
     }
   }
 
     return { notas };
   });
+}
 
+export async function testarFaturamentoVendasOmie(
+  request,
+  env,
+  vendedorObrigatorio = '',
+  incluirDevolucoes = true
+) {
+  const parametros = new URL(request.url).searchParams;
+  const inicio = parametros.get('inicio') || '';
+  const fim = parametros.get('fim') || '';
+  const formatoData = /^\d{4}-\d{2}-\d{2}$/;
+
+  if (!formatoData.test(inicio) || !formatoData.test(fim) || inicio > fim) {
+    return { error: 'Informe um período válido.', status: 400 };
+  }
+
+  if (!env.OMIE_APP_KEY || !env.OMIE_APP_SECRET) {
+    return { error: 'A integração com o Omie não está configurada.', status: 503 };
+  }
+
+  const vendedores = await listarVendedoresCadastrados(env);
+  const codigoSelecionado = String(
+    vendedorObrigatorio || parametros.get('vendedor') || ''
+  ).trim();
+
+  const codigosOmiePorVinculo = new Map(
+    vendedores.map(({ codigoVendedor }) => [
+      codigoVendedor,
+      codigosLegadosMonitoramento.get(codigoVendedor) || codigoVendedor
+    ])
+  );
+
+  const codigoOmieSelecionado = codigosOmiePorVinculo.get(codigoSelecionado);
+
+  if (codigoSelecionado && !codigoOmieSelecionado) {
+    return { error: 'Vendedor não cadastrado no portal.', status: 400 };
+  }
+
+  const consulta = await listarNotasVendaOmie(env, inicio, fim);
   if (consulta.error) return consulta;
 
   const totaisPorVendedor = new Map();
