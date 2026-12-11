@@ -4,6 +4,59 @@ import { listarCmvProdutosConfigurados } from './produtos-painel-service.js';
 const IMPOSTOS_PADRAO = 0.12;
 const META_MARGEM = 0.20;
 
+export function converterNotaVendaOmieEmLinhasSku(nota) {
+  const data = String(nota?.ide?.dEmi ?? '').trim();
+  const numeroNota = String(nota?.ide?.nNF ?? '').trim();
+  const codigoCliente = String(nota?.nfDestInt?.nCodCli ?? '').trim();
+  const cliente = String(nota?.nfDestInt?.cRazao ?? '').trim();
+  const itens = nota?.det;
+  const totais = nota?.total?.ICMSTot;
+
+  if (
+    !/^\d{2}\/\d{2}\/\d{4}$/.test(data) ||
+    !numeroNota ||
+    !/^[1-9]\d*$/.test(codigoCliente) ||
+    !Array.isArray(itens) ||
+    itens.length === 0
+  ) {
+    throw new Error('O Omie retornou uma nota sem data, cliente ou itens válidos.');
+  }
+
+  return itens.map(({ prod }) => {
+    const codigoSku = String(prod?.cProd ?? '').trim();
+    const produto = String(prod?.xProd ?? '').trim();
+    const quantidade = prod?.qCom;
+    const mercadoria = prod?.vProd;
+    const desconto = prod?.vDesc ?? (totais?.vDesc === 0 ? 0 : null);
+    const st = prod?.vICMSST ?? (totais?.vST === 0 ? 0 : null);
+
+    if (
+      !codigoSku ||
+      !produto ||
+      ![quantidade, mercadoria, desconto, st].every(Number.isFinite) ||
+      quantidade <= 0 ||
+      mercadoria < 0 ||
+      desconto < 0 ||
+      desconto > mercadoria ||
+      st < 0
+    ) {
+      throw new Error('A nota Omie ' + numeroNota + ' tem um item com dados incompletos.');
+    }
+
+    return [
+      data,
+      numeroNota,
+      codigoCliente,
+      cliente,
+      codigoSku,
+      produto,
+      quantidade,
+      (Math.round(mercadoria * 100) - Math.round(desconto * 100)) / 100,
+      Math.round(st * 100) / 100
+    ];
+  });
+}
+
 export async function listarRentabilidadeSkuSankhya(request, env, session) {
   if (!session) {
   return responderJson({ error: 'Acesso não autorizado.' }, 403);
