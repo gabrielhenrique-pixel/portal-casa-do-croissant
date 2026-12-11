@@ -1,4 +1,4 @@
-const VERSAO = 'dashboard-v4-omie';
+const VERSAO = 'dashboard-v5-omie-frete';
 const MINUTO = 60 * 1000;
 
 function responder(dados, status = 200) {
