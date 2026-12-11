@@ -908,7 +908,7 @@ export function dashboardRentabilidadePage() {
               <div id="roscaInvestimentos" class="rosca" style="--cor:#ffb900">
                 <span id="pctInvestimentos">—</span>
               </div>
-              <strong id="investimentos">—</strong>
+              <strong id="investimentos">Não integrado</strong>
             </div>
 
             <div class="impacto">
@@ -924,7 +924,7 @@ export function dashboardRentabilidadePage() {
               <div id="roscaFrete" class="rosca" style="--cor:#087ac1">
                 <span id="pctFrete">—</span>
               </div>
-              <strong id="frete">—</strong>
+              <strong id="frete">Não integrado</strong>
             </div>
           </div>
         </article>
@@ -1129,27 +1129,13 @@ function render(d) {
   $('margem').className = 'valor ' + cn(margem);
   $('clientes').textContent = ni.format(clientes);
 
-  rosca(
-    'roscaInvestimentos',
-    'pctInvestimentos',
-    faturamento ? investimentos / faturamento : 0
-  );
-
-  rosca(
+   rosca(
     'roscaDevolucoes',
     'pctDevolucoes',
     faturamento ? devolucoes / faturamento : 0
   );
 
-  rosca(
-    'roscaFrete',
-    'pctFrete',
-    faturamento ? frete / faturamento : 0
-  );
-
-  $('investimentos').textContent = nf.format(investimentos);
   $('devolucoes').textContent = nf.format(devolucoes);
-  $('frete').textContent = nf.format(frete);
 
   tabela(redes);
 
