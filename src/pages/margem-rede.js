@@ -686,8 +686,8 @@ linha.appendChild(celula(
           linha.appendChild(celula(negativo(rede.custoContrato), moeda(rede.custoContrato)));
           linha.appendChild(celula('', percentual(rede.percentualComissao)));
           linha.appendChild(celula(negativo(rede.custoComissao), moeda(rede.custoComissao)));
-          linha.appendChild(celula(negativo(rede.investimentos), moeda(rede.investimentos)));
-          linha.appendChild(celula(negativo(rede.frete), moeda(rede.frete)));
+          linha.appendChild(celula('', 'Não integrado'));
+          linha.appendChild(celula('', 'Não integrado'));
           linha.appendChild(celula(negativo(rede.resultadoFinal), moeda(rede.resultadoFinal)));
           linha.appendChild(celula(classeMargem(rede.margem), percentual(rede.margem)));
           linha.appendChild(celula(negativo(rede.participacao), percentual(rede.participacao)));
@@ -785,8 +785,8 @@ linha.appendChild(celula(
   linha.appendChild(celula(negativo(total.custoContrato), moeda(total.custoContrato)));
   linha.appendChild(celula('total-vazio', ''));
   linha.appendChild(celula(negativo(total.custoComissao), moeda(total.custoComissao)));
-  linha.appendChild(celula(negativo(total.investimentos), moeda(total.investimentos)));
-  linha.appendChild(celula(negativo(total.frete), moeda(total.frete)));
+  linha.appendChild(celula('', 'Não integrado'));
+  linha.appendChild(celula('', 'Não integrado'));
   linha.appendChild(celula(negativo(total.resultadoFinal), moeda(total.resultadoFinal)));
   linha.appendChild(celula(classeMargem(margem), percentual(margem)));
   linha.appendChild(celula('', percentual(total.participacao)));
@@ -990,8 +990,8 @@ linha.appendChild(celula(
           { titulo:'Custo comissão', campo:'custoComissao', tipo:'moeda', largura:18 },
           { titulo:'Investimentos', campo:'investimentos', tipo:'moeda', largura:18 },
           { titulo:'Frete', campo:'frete', tipo:'moeda', largura:16 },
-          { titulo:'Resultado final', campo:'resultadoFinal', tipo:'moeda', largura:18 },
-          { titulo:'Margem (%)', campo:'margem', tipo:'percentual', largura:14 },
+          { titulo:'Resultado parcial', campo:'resultadoFinal', tipo:'moeda', largura:18 },
+          { titulo:'Margem parcial (%)', campo:'margem', tipo:'percentual', largura:18 },
           { titulo:'Participação (%)', campo:'participacao', tipo:'percentual', largura:17 },
           { titulo:'Clientes positivados', campo:'clientesPositivados', tipo:'inteiro', largura:20 }
         ];
@@ -1017,12 +1017,16 @@ return '<c r="' + colunaXlsxMargem(indice) + '4" s="' +
           var numeroLinha = indiceLinha + 5;
           linhas.push('<row r="' + numeroLinha + '">' + colunas.map(function(coluna, indiceColuna) {
             
+var naoIntegrado = coluna.campo === 'investimentos' || coluna.campo === 'frete';
+
 return celulaXlsxMargem(
   colunaXlsxMargem(indiceColuna) + numeroLinha,
-  coluna.campo === 'receitaAposDeducoes'
-    ? receitaAposDeducoes(rede)
-    : rede[coluna.campo],
-  coluna.tipo,
+  naoIntegrado
+    ? 'Não integrado'
+    : coluna.campo === 'receitaAposDeducoes'
+      ? receitaAposDeducoes(rede)
+      : rede[coluna.campo],
+  naoIntegrado ? 'texto' : coluna.tipo,
   coluna.campo === 'receitaAposDeducoes'
 );
 
@@ -1212,7 +1216,8 @@ function mostrarAlertas(dados) {
           preencherTabela(dados.redes);
           mostrarAlertas(dados.alertas);
           mostrarEstado('Período consultado: ' + inicio.value.split('-').reverse().join('/') +
-            ' a ' + fim.value.split('-').reverse().join('/'), false);
+            ' a ' + fim.value.split('-').reverse().join('/') +
+            ' · Resultado e margem parciais: investimentos e frete não integrados.', false);
                } catch (erro) {
           if (numeroConsulta !== consultaAtual) return;
           dadosAtuais = null;
