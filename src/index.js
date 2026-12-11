@@ -4145,10 +4145,11 @@ if (url.pathname === '/api/rentabilidade/clientes' && request.method === 'GET') 
       origem: 'omie',
       total: cadastroOmie.clientes.length,
       clientes: cadastroOmie.clientes,
-      pendentes: cadastroOmie.pendentes,
+      semConfiguracao: cadastroOmie.semConfiguracao,
       sincronizadoEm: cadastroOmie.sincronizadoEm,
       redes: await listarRedesRentabilidade(env),
       canCadastrarRede: acesso.session.role === 'Administrador',
+      canEdit: acesso.session.role === 'Administrador',
       canSync: Boolean(acesso.permissions.update)
     });
 
