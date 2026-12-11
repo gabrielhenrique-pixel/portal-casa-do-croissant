@@ -1117,7 +1117,7 @@ function render(d) {
   var devolucoes = typeof d.devolucoesGeral === 'number'
   ? n(d.devolucoesGeral)
   : devolucoesPorRedes;
-  var frete = soma('frete');
+  var frete = Number.isFinite(d.freteTotal) ? d.freteTotal : null;
   var clientes = soma('clientesPositivados');
   var margem = receita ? resultado / Math.abs(receita) : 0;
 
@@ -1136,6 +1136,20 @@ function render(d) {
   );
 
   $('devolucoes').textContent = nf.format(devolucoes);
+
+    rosca(
+    'roscaFrete',
+    'pctFrete',
+    frete !== null && faturamento > 0 ? frete / faturamento : 0
+  );
+
+  if (frete === null || faturamento <= 0) {
+    $('pctFrete').textContent = '—';
+  }
+
+  $('frete').textContent = frete === null
+    ? 'Indisponível'
+    : nf.format(frete);
 
   tabela(redes);
 
