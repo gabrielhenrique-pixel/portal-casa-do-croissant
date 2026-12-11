@@ -11,7 +11,7 @@ import {
 import { listarCmvProdutosConfigurados } from './produtos-painel-service.js';
 import { listarNotasDevolucaoOmie } from './vendas-monitoramento-service.js';
 
-async function consultarFreteTotalOmie(env, inicio, fim) {
+export async function consultarFreteTotalOmie(env, inicio, fim) {
   async function consultar(recurso, call, parametros) {
     const resposta = await fetch('https://app.omie.com.br/api/v1/' + recurso, {
       method: 'POST',
@@ -175,13 +175,6 @@ export async function listarMargemRedeSankhya(
       error: 'A data final não pode ser anterior à data inicial.'
     }, 400);
   }
-
-      const freteTotalPromise = usarOmie && comporRedes !== null
-      ? consultarFreteTotalOmie(env, inicio, fim).catch(erro => {
-          console.error('Falha na consulta do Frete Total:', erro.message);
-          return null;
-        })
-      : Promise.resolve(null);
 
   try {
     const [clientesLegados, cmvPorProduto, redesCadastradas] = await Promise.all([
@@ -400,7 +393,6 @@ const redesResposta = comporRedes === null
       fim,
       faturamentoGeral: limparMenosZero(faturamentoGeral),
       devolucoesGeral: limparMenosZero(devolucoesGeral),
-      freteTotal: await freteTotalPromise,
       redes: redesResposta,
       alertas: {
         vendasSemCadastro: listaDeAlertas(alertas.vendasSemCadastro),
