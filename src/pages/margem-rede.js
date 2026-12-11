@@ -687,7 +687,6 @@ linha.appendChild(celula(
           linha.appendChild(celula('', percentual(rede.percentualComissao)));
           linha.appendChild(celula(negativo(rede.custoComissao), moeda(rede.custoComissao)));
           linha.appendChild(celula(negativo(rede.investimentos), moeda(rede.investimentos)));
-          linha.appendChild(celula(negativo(total.investimentos), moeda(total.investimentos)));
           linha.appendChild(celula('', 'Não integrado'));
           linha.appendChild(celula(negativo(rede.resultadoFinal), moeda(rede.resultadoFinal)));
           linha.appendChild(celula(classeMargem(rede.margem), percentual(rede.margem)));
@@ -1018,7 +1017,7 @@ return '<c r="' + colunaXlsxMargem(indice) + '4" s="' +
           var numeroLinha = indiceLinha + 5;
           linhas.push('<row r="' + numeroLinha + '">' + colunas.map(function(coluna, indiceColuna) {
             
-var naoIntegrado = coluna.campo === 'investimentos' || coluna.campo === 'frete';
+var naoIntegrado = coluna.campo === 'frete';
 
 return celulaXlsxMargem(
   colunaXlsxMargem(indiceColuna) + numeroLinha,
@@ -1218,7 +1217,7 @@ function mostrarAlertas(dados) {
           mostrarAlertas(dados.alertas);
           mostrarEstado('Período consultado: ' + inicio.value.split('-').reverse().join('/') +
             ' a ' + fim.value.split('-').reverse().join('/') +
-            ' · Resultado e margem parciais: investimentos e frete não integrados.', false);
+            ' · Resultado e margem parciais: frete não rateado por rede.', false);
                } catch (erro) {
           if (numeroConsulta !== consultaAtual) return;
           dadosAtuais = null;
