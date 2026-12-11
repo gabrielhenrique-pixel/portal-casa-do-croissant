@@ -69,7 +69,7 @@ import {carregarClientesRentabilidade,
         cadastrarRedeRentabilidade
        } from './clientes-rentabilidade.js';
 import { margemRedePage } from './pages/margem-rede.js';
-import { listarMargemRedeSankhya } from './margem-rede-service.js';
+import { listarMargemRedeOmie } from './margem-rede-service.js';
 import {
   consultarDashboardCache,
   lerEvolucaoSalva
@@ -3821,7 +3821,7 @@ if (
   return consultarDashboardCache(
     request,
     env,
-    () => listarMargemRedeSankhya(
+    () => listarMargemRedeOmie(
       request,
       env,
       session,
@@ -3853,7 +3853,7 @@ if (
 
   const session = await getSession(request, env);
 
-  return listarMargemRedeSankhya(request, env, session);
+  return listarMargemRedeOmie(request, env, session);
 }
 
       if (url.pathname === '/api/investimentos' && request.method === 'GET') {
