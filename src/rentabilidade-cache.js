@@ -1,4 +1,4 @@
-const VERSAO = 'dashboard-v5-omie-frete';
+const VERSAO = 'dashboard-v6-omie-frete-investimentos';
 const MINUTO = 60 * 1000;
 
 function responder(dados, status = 200) {
