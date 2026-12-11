@@ -1135,6 +1135,14 @@ function render(d) {
     faturamento ? devolucoes / faturamento : 0
   );
 
+    rosca(
+    'roscaInvestimentos',
+    'pctInvestimentos',
+    faturamento > 0 ? investimentos / faturamento : 0
+  );
+  if (faturamento <= 0) $('pctInvestimentos').textContent = '—';
+  $('investimentos').textContent = nf.format(investimentos);
+
   $('devolucoes').textContent = nf.format(devolucoes);
 
     rosca(
@@ -1154,7 +1162,7 @@ function render(d) {
   tabela(redes);
 
   $('estado').textContent = d.resultadoParcial
-    ? 'Resultado e margem parciais: investimentos e frete não integrados.'
+    ? 'Resultado e margem parciais: frete não rateado por rede.'
     : '';
   $('estado').className = 'estado';
 }
