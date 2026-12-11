@@ -435,7 +435,10 @@ export function contratosRedePage() {
 
         $('estado').textContent =
           'Período consultado: ' +
-          dataBR(dados.inicio) + ' a ' + dataBR(dados.fim);
+          dataBR(dados.inicio) + ' a ' + dataBR(dados.fim) +
+          (dados.resultadoParcial
+            ? ' · Resultado parcial: investimentos e frete não integrados.'
+            : '');
 
         history.replaceState(
           null,
