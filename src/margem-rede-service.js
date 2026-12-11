@@ -1,26 +1,40 @@
 import {
   carregarClientesRentabilidade,
+  carregarCadastroClientesOmie,
   listarRedesRentabilidade
 } from './clientes-rentabilidade.js';
 import { listarInvestimentosDaMargemRede } from './investimentos-rentabilidade.js';
-import { calcularLinhaRentabilidadeSku } from './rentabilidade-sku-service.js';
+import {
+  calcularLinhaRentabilidadeSku,
+  carregarLinhasRentabilidadeOmie
+} from './rentabilidade-sku-service.js';
 import { listarCmvProdutosConfigurados } from './produtos-painel-service.js';
+import { listarNotasDevolucaoOmie } from './vendas-monitoramento-service.js';
 
-
+export function listarMargemRedeOmie(request, env, session, comporRedes = null) {
+  return listarMargemRedeSankhya(request, env, session, comporRedes, true);
+}
 
 export async function listarMargemRedeSankhya(
   request,
   env,
   session,
-  comporRedes = null
+  comporRedes = null,
+  usarOmie = false
 ) {
   if (!session) {
-  return responderJson({ error: 'Acesso não autorizado.' }, 403);
-}
+    return responderJson({ error: 'Acesso não autorizado.' }, 403);
+  }
 
-  if (!env.SANKHYA_CLIENT_ID ||
-      !env.SANKHYA_CLIENT_SECRET ||
-      !env.SANKHYA_X_TOKEN) {
+  if (usarOmie && (!env.OMIE_APP_KEY || !env.OMIE_APP_SECRET)) {
+    return responderJson({ error: 'A integração com o Omie não está configurada.' }, 503);
+  }
+
+  if (!usarOmie && (
+    !env.SANKHYA_CLIENT_ID ||
+    !env.SANKHYA_CLIENT_SECRET ||
+    !env.SANKHYA_X_TOKEN
+  )) {
     return responderJson({
       error: 'A integração com o Sankhya ainda não foi configurada.'
     }, 503);
@@ -31,10 +45,7 @@ export async function listarMargemRedeSankhya(
   const mesAnterior = new Date(hoje);
   mesAnterior.setMonth(mesAnterior.getMonth() - 1);
 
-  const inicio = dataSankhyaValida(
-    url.searchParams.get('inicio'),
-    mesAnterior
-  );
+  const inicio = dataSankhyaValida(url.searchParams.get('inicio'), mesAnterior);
   const fim = dataSankhyaValida(url.searchParams.get('fim'), hoje);
 
   if (inicio > fim) {
@@ -44,29 +55,54 @@ export async function listarMargemRedeSankhya(
   }
 
   try {
-    const [
-  clientes,
-  investimentos,
-  accessToken,
-  cmvPorProduto,
-  redesCadastradas
-] = await Promise.all([
-  carregarClientesRentabilidade(env),
-  listarInvestimentosDaMargemRede(env, inicio, fim),
-  obterTokenSankhya(env),
-  listarCmvProdutosConfigurados(env),
-  listarRedesRentabilidade(env)
-]);
-
-const REDES_MODELO = redesCadastradas.filter(
-  rede => rede !== 'SEM REDE'
-);
-
-    const [linhasVendas, linhasDevolucoes, linhasFrete] = await Promise.all([
-      executarConsultaSankhya(accessToken, montarSqlVendas(inicio, fim)),
-      executarConsultaSankhya(accessToken, montarSqlDevolucoes(inicio, fim)),
-      executarConsultaSankhya(accessToken, montarSqlFrete(inicio, fim))
+    const [clientesLegados, cmvPorProduto, redesCadastradas] = await Promise.all([
+      carregarClientesRentabilidade(env),
+      listarCmvProdutosConfigurados(env),
+      listarRedesRentabilidade(env)
     ]);
+
+    const REDES_MODELO = redesCadastradas.filter(rede => rede !== 'SEM REDE');
+
+    let clientes = clientesLegados;
+    let linhasVendas;
+    let linhasDevolucoes;
+    let linhasFrete = [];
+    let investimentos = [];
+
+    if (usarOmie) {
+      const [cadastro, vendas, devolucoes] = await Promise.all([
+        carregarCadastroClientesOmie(env, clientesLegados),
+        carregarLinhasRentabilidadeOmie(env, inicio, fim),
+        listarNotasDevolucaoOmie(env, inicio, fim)
+      ]);
+
+      if (vendas.error || devolucoes.error) {
+        const falha = vendas.error ? vendas : devolucoes;
+        return responderJson({ error: falha.error }, falha.status || 502);
+      }
+
+      clientes = cadastro.clientes;
+      linhasVendas = vendas.linhas;
+      linhasDevolucoes = devolucoes.notas.map(nota => [
+        nota.dataEmissao,
+        nota.numeroNota,
+        nota.codigoParceiro,
+        nota.parceiro,
+        '',
+        '',
+        0,
+        nota.valorCentavos / 100
+      ]);
+    } else {
+      const accessToken = await obterTokenSankhya(env);
+
+      [linhasVendas, linhasDevolucoes, linhasFrete, investimentos] = await Promise.all([
+        executarConsultaSankhya(accessToken, montarSqlVendas(inicio, fim)),
+        executarConsultaSankhya(accessToken, montarSqlDevolucoes(inicio, fim)),
+        executarConsultaSankhya(accessToken, montarSqlFrete(inicio, fim)),
+        listarInvestimentosDaMargemRede(env, inicio, fim)
+      ]);
+    }
 
     const clientesPorCodigo = new Map(
       clientes.map((cliente) => [
@@ -226,6 +262,12 @@ const redesResposta = comporRedes === null
 
 
     return responderJson({
+      ...(usarOmie ? {
+        origem: 'omie',
+        investimentosIntegrados: false,
+        freteIntegrado: false,
+        resultadoParcial: true
+      } : {}),
       inicio,
       fim,
       faturamentoGeral: limparMenosZero(faturamentoGeral),
