@@ -11,6 +11,128 @@ import {
 import { listarCmvProdutosConfigurados } from './produtos-painel-service.js';
 import { listarNotasDevolucaoOmie } from './vendas-monitoramento-service.js';
 
+async function consultarFreteTotalOmie(env, inicio, fim) {
+  async function consultar(recurso, call, parametros) {
+    const resposta = await fetch('https://app.omie.com.br/api/v1/' + recurso, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        call,
+        app_key: env.OMIE_APP_KEY,
+        app_secret: env.OMIE_APP_SECRET,
+        param: [parametros]
+      })
+    });
+
+    const dados = await resposta.json().catch(() => null);
+
+    if (!resposta.ok || !dados || dados.faultcode) {
+      throw new Error('Não foi possível consultar o frete no Omie (' + call + ').');
+    }
+
+    return dados;
+  }
+
+  const cadastro = await consultar('geral/categorias/', 'ListarCategorias', {
+    pagina: 1,
+    registros_por_pagina: 100,
+    descricao: 'Frete sobre Vendas'
+  });
+
+  if (!Array.isArray(cadastro.categoria_cadastro) || cadastro.total_de_paginas !== 1) {
+    throw new Error('Não foi possível confirmar a categoria Frete sobre Vendas.');
+  }
+
+  const categorias = cadastro.categoria_cadastro.filter(item =>
+    String(item.descricao ?? '').trim().toLowerCase() === 'frete sobre vendas' &&
+    item.conta_despesa === 'S' &&
+    item.totalizadora !== 'S'
+  );
+
+  if (categorias.length !== 1 || !categorias[0].codigo) {
+    throw new Error('A categoria Frete sobre Vendas não foi encontrada de forma única.');
+  }
+
+  const codigo = String(categorias[0].codigo).trim();
+  const dataBr = data => data.split('-').reverse().join('/');
+  const vistos = new Set();
+  let totalCentavos = 0;
+  let paginas = 1;
+  let totalRegistros = 0;
+
+  for (let pagina = 1; pagina <= paginas; pagina++) {
+    const dados = await consultar('financas/mf/', 'ListarMovimentos', {
+      nPagina: pagina,
+      nRegPorPagina: 50,
+      cTpLancamento: 'CP',
+      dDtVencDe: dataBr(inicio),
+      dDtVencAte: dataBr(fim)
+    });
+
+    if (!Array.isArray(dados.movimentos)) {
+      throw new Error('O Omie não retornou a lista de contas a pagar.');
+    }
+
+    if (pagina === 1 && dados.nTotRegistros === 0 && !dados.movimentos.length) {
+      return 0;
+    }
+
+    if (pagina === 1) {
+      paginas = dados.nTotPaginas;
+      totalRegistros = dados.nTotRegistros;
+    }
+
+    if (
+      !Number.isSafeInteger(paginas) || paginas < 1 ||
+      !Number.isSafeInteger(totalRegistros) || totalRegistros < 1 ||
+      dados.nPagina !== pagina ||
+      dados.nTotPaginas !== paginas ||
+      dados.nTotRegistros !== totalRegistros ||
+      dados.movimentos.length === 0
+    ) {
+      throw new Error('A lista de contas a pagar veio incompleta.');
+    }
+
+    for (const movimento of dados.movimentos) {
+      const titulo = movimento.detalhes;
+      const id = String(titulo?.nCodTitulo ?? '');
+      const vencimento = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(titulo?.dDtVenc || '');
+      const dia = vencimento
+        ? vencimento[3] + '-' + vencimento[2] + '-' + vencimento[1]
+        : '';
+
+      if (!id || vistos.has(id) || titulo?.cNatureza !== 'P' ||
+          !dia || dia < inicio || dia > fim) {
+        throw new Error('O Omie retornou um título duplicado ou fora do período.');
+      }
+
+      vistos.add(id);
+      if (String(titulo.cStatus ?? '').trim().toUpperCase() === 'CANCELADO') continue;
+
+      const rateio = Array.isArray(movimento.categorias) ? movimento.categorias : [];
+      const parcelas = rateio.length
+        ? rateio.filter(item => String(item.cCodCateg ?? '').trim() === codigo)
+          .map(item => item.nDistrValor)
+        : String(titulo.cCodCateg ?? '').trim() === codigo
+          ? [titulo.nValorTitulo]
+          : [];
+
+      for (const valor of parcelas) {
+        if (!Number.isFinite(valor) || valor < 0) {
+          throw new Error('Um título de frete veio sem valor válido.');
+        }
+        totalCentavos += Math.round(valor * 100);
+      }
+    }
+  }
+
+  if (vistos.size !== totalRegistros) {
+    throw new Error('A quantidade de contas a pagar não confere com o total do Omie.');
+  }
+
+  return totalCentavos / 100;
+}
+
 export function listarMargemRedeOmie(request, env, session, comporRedes = null) {
   return listarMargemRedeSankhya(request, env, session, comporRedes, true);
 }
@@ -53,6 +175,13 @@ export async function listarMargemRedeSankhya(
       error: 'A data final não pode ser anterior à data inicial.'
     }, 400);
   }
+
+      const freteTotalPromise = usarOmie && comporRedes !== null
+      ? consultarFreteTotalOmie(env, inicio, fim).catch(erro => {
+          console.error('Falha na consulta do Frete Total:', erro.message);
+          return null;
+        })
+      : Promise.resolve(null);
 
   try {
     const [clientesLegados, cmvPorProduto, redesCadastradas] = await Promise.all([
@@ -272,6 +401,7 @@ const redesResposta = comporRedes === null
       fim,
       faturamentoGeral: limparMenosZero(faturamentoGeral),
       devolucoesGeral: limparMenosZero(devolucoesGeral),
+      freteTotal: await freteTotalPromise,
       redes: redesResposta,
       alertas: {
         vendasSemCadastro: listaDeAlertas(alertas.vendasSemCadastro),
