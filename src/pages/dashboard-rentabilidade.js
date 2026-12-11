@@ -1139,7 +1139,9 @@ function render(d) {
 
   tabela(redes);
 
-  $('estado').textContent = '';
+  $('estado').textContent = d.resultadoParcial
+    ? 'Resultado e margem parciais: investimentos e frete não integrados.'
+    : '';
   $('estado').className = 'estado';
 }
 
