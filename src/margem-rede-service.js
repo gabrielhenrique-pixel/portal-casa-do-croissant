@@ -196,7 +196,7 @@ export async function listarMargemRedeSankhya(
     let linhasVendas;
     let linhasDevolucoes;
     let linhasFrete = [];
-    let investimentos = [];
+    const investimentos = await listarInvestimentosDaMargemRede(env, inicio, fim);
 
     if (usarOmie) {
       const [cadastro, vendas, devolucoes] = await Promise.all([
@@ -225,11 +225,10 @@ export async function listarMargemRedeSankhya(
     } else {
       const accessToken = await obterTokenSankhya(env);
 
-      [linhasVendas, linhasDevolucoes, linhasFrete, investimentos] = await Promise.all([
+      [linhasVendas, linhasDevolucoes, linhasFrete] = await Promise.all([
         executarConsultaSankhya(accessToken, montarSqlVendas(inicio, fim)),
         executarConsultaSankhya(accessToken, montarSqlDevolucoes(inicio, fim)),
-        executarConsultaSankhya(accessToken, montarSqlFrete(inicio, fim)),
-        listarInvestimentosDaMargemRede(env, inicio, fim)
+        executarConsultaSankhya(accessToken, montarSqlFrete(inicio, fim))
       ]);
     }
 
@@ -393,7 +392,7 @@ const redesResposta = comporRedes === null
     return responderJson({
       ...(usarOmie ? {
         origem: 'omie',
-        investimentosIntegrados: false,
+        investimentosIntegrados: true,
         freteIntegrado: false,
         resultadoParcial: true
       } : {}),
