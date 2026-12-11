@@ -11,7 +11,7 @@ import { historicoAcoesPage } from './pages/historico-acoes.js';
 import { devolucoesPage } from './pages/devolucoes.js';
 import { acessosPage } from './pages/acessos.js';
 import { rentabilidadeSkuPage } from './pages/rentabilidade-sku.js';
-import { listarRentabilidadeSkuSankhya } from './rentabilidade-sku-service.js';
+import { listarRentabilidadeSkuOmie } from './rentabilidade-sku-service.js';
 import {
   interpretarMensagemValidade
 } from './validades-mensagem.js';
@@ -3763,7 +3763,7 @@ if (url.pathname === '/api/rentabilidade/sku' && request.method === 'GET') {
 
   const session = await getSession(request, env);
 
-  return listarRentabilidadeSkuSankhya(request, env, session);
+  return listarRentabilidadeSkuOmie(request, env, session);
 }
 
       if (url.pathname === '/margem-rede' && request.method === 'GET') {
