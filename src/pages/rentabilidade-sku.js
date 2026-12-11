@@ -636,7 +636,7 @@ function valorDaColuna(item, indice) {
     formatarMoeda(custoPromotoria),
     formatarPercentual(contrato),
     formatarMoeda(custoContrato),
-    formatarMoeda(investimentos),
+    'Não integrado',
     formatarPercentual(comissao),
     formatarMoeda(custoComissao),
     formatarMoeda(resultado),
@@ -846,7 +846,7 @@ function formatarMoedaTotal(valor) {
           adicionarCelula(linha, formatarMoeda(custoPromotoria), classeNegativa(custoPromotoria));
           adicionarCelula(linha, formatarPercentual(percentualContrato), classeNegativa(percentualContrato));
           adicionarCelula(linha, formatarMoeda(custoContrato), classeNegativa(custoContrato));
-          adicionarCelula(linha, formatarMoeda(investimentos), classeNegativa(investimentos));
+          adicionarCelula(linha, 'Não integrado');
           adicionarCelula(linha, formatarPercentual(percentualComissao), classeNegativa(percentualComissao));
           adicionarCelula(linha, formatarMoeda(custoComissao), classeNegativa(custoComissao));
           adicionarCelula(linha, formatarMoeda(resultado), classeNegativa(resultado));
@@ -969,7 +969,7 @@ function renderizarTotais(itens) {
   adicionarCelula(linha, formatarMoedaTotal(total.custoPromotoria), classeNegativa(total.custoPromotoria));
   adicionarCelula(linha, formatarPercentual(percentualContrato));
   adicionarCelula(linha, formatarMoedaTotal(total.custoContrato), classeNegativa(total.custoContrato));
-  adicionarCelula(linha, formatarMoedaTotal(total.investimentos), classeNegativa(total.investimentos));
+  adicionarCelula(linha, 'Não integrado');
   adicionarCelula(linha, formatarPercentual(percentualComissao));
   adicionarCelula(linha, formatarMoedaTotal(total.custoComissao), classeNegativa(total.custoComissao));
   adicionarCelula(linha, formatarMoedaTotal(total.resultado), classeNegativa(total.resultado));
@@ -1177,8 +1177,8 @@ function exportarExcelFiltrado() {
     'Investimentos',
     'Comissão (%)',
     'Custo comissão',
-    'Resultado',
-    'Margem (%)',
+    'Resultado parcial',
+    'Margem parcial (%)',
     'Meta margem',
     'Gap margem'
   ];
@@ -1293,7 +1293,11 @@ function prepararFiltrosColunas() {
           renderizarTabela(itens);
           mostrarEstado(
             itens.length.toLocaleString('pt-BR') +
-            (itens.length === 1 ? ' item carregado.' : ' itens carregados.')
+            (itens.length === 1 ? ' item carregado.' : ' itens carregados.') +
+            ' Resultado e margem parciais: investimentos não integrados.' +
+            (itens.some(function(item) { return item.cmvConfigurado === false; })
+              ? ' Há itens sem CMV cadastrado.'
+              : '')
           );
         } catch (erro) {
           renderizarTabela([]);
