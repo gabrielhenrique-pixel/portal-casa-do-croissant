@@ -1146,9 +1146,7 @@ function render(d) {
 
   tabela(redes);
 
-  $('estado').textContent = d.resultadoParcial
-    ? 'Resultado e margem parciais: frete não rateado por rede.'
-    : '';
+  $('estado').textContent = '';
   $('estado').className = 'estado';
 }
 
