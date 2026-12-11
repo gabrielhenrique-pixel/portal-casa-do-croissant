@@ -76,6 +76,94 @@ export async function cadastrarRedeRentabilidade(env, valor, username) {
   return { status: 201, rede: nome };
 }
 
+export async function listarClientesElegiveisOmie(env) {
+  if (!env.OMIE_APP_KEY || !env.OMIE_APP_SECRET) {
+    throw new Error('A integração com o Omie não está configurada.');
+  }
+
+  const clientes = [];
+  const idsVistos = new Set();
+  let totalPaginas = 1;
+  let totalRegistros = 0;
+
+  for (let pagina = 1; pagina <= totalPaginas; pagina++) {
+    const resposta = await fetch('https://app.omie.com.br/api/v1/geral/clientes/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        call: 'ListarClientes',
+        app_key: env.OMIE_APP_KEY,
+        app_secret: env.OMIE_APP_SECRET,
+        param: [{
+          pagina,
+          registros_por_pagina: 50,
+          apenas_importado_api: 'N',
+          clientesFiltro: {
+            inativo: 'N',
+            tags: [{ tag: 'Cliente' }]
+          }
+        }]
+      })
+    });
+
+    const dados = await resposta.json().catch(() => null);
+
+    if (!resposta.ok || dados?.faultcode || !Array.isArray(dados?.clientes_cadastro)) {
+      throw new Error('Não foi possível consultar os clientes no Omie, página ' + pagina + '.');
+    }
+
+    if (pagina === 1) {
+      totalPaginas = dados.total_de_paginas;
+      totalRegistros = dados.total_de_registros;
+    }
+
+    if (
+      dados.pagina !== pagina ||
+      !Number.isSafeInteger(totalPaginas) || totalPaginas < 1 ||
+      !Number.isSafeInteger(totalRegistros) || totalRegistros < 1 ||
+      dados.total_de_paginas !== totalPaginas ||
+      dados.total_de_registros !== totalRegistros ||
+      dados.clientes_cadastro.length === 0
+    ) {
+      throw new Error('O Omie não confirmou uma lista completa de clientes.');
+    }
+
+    for (const item of dados.clientes_cadastro) {
+      const codigoOmie = String(item?.codigo_cliente_omie ?? '').trim();
+
+      if (!/^[1-9]\d*$/.test(codigoOmie) || idsVistos.has(codigoOmie)) {
+        throw new Error('O Omie retornou um cliente sem código válido ou duplicado.');
+      }
+
+      idsVistos.add(codigoOmie);
+
+      const tags = new Set(
+        (Array.isArray(item.tags) ? item.tags : []).map(
+          entrada => String(entrada?.tag ?? '').trim().toLowerCase()
+        )
+      );
+
+      if (item.inativo !== 'N' || !tags.has('cliente') || !tags.has('fornecedor')) {
+        continue;
+      }
+
+      clientes.push({
+        codigoOmie,
+        codigoIntegracao: String(item.codigo_cliente_integracao ?? '').trim(),
+        cliente: String(item.nome_fantasia ?? '').trim() ||
+          String(item.razao_social ?? '').trim()
+      });
+    }
+  }
+
+  if (idsVistos.size !== totalRegistros) {
+    throw new Error('A quantidade de clientes não confere com o total do Omie.');
+  }
+
+  return clientes;
+}
+
+
 function camposDaLinhaSankhya(linha) {
   if (Array.isArray(linha)) return linha;
   if (linha && Array.isArray(linha.row)) return linha.row;
