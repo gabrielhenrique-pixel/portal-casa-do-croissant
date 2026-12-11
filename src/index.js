@@ -3838,7 +3838,7 @@ if (
 
     return comCacheExtratoFluxoOmie(
       env,
-      JSON.stringify(['frete-rentabilidade-v1', inicio, fim]),
+      JSON.stringify(['frete-rentabilidade-v2-pagos', inicio, fim]),
       async () => {
         try {
           const freteTotal = await consultarFreteTotalOmie(env, inicio, fim);
