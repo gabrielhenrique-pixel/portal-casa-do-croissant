@@ -1117,7 +1117,6 @@ function render(d) {
   var devolucoes = typeof d.devolucoesGeral === 'number'
   ? n(d.devolucoesGeral)
   : devolucoesPorRedes;
-  var frete = Number.isFinite(d.freteTotal) ? d.freteTotal : null;
   var clientes = soma('clientesPositivados');
   var margem = receita ? resultado / Math.abs(receita) : 0;
 
@@ -1144,20 +1143,6 @@ function render(d) {
   $('investimentos').textContent = nf.format(investimentos);
 
   $('devolucoes').textContent = nf.format(devolucoes);
-
-    rosca(
-    'roscaFrete',
-    'pctFrete',
-    frete !== null && faturamento > 0 ? frete / faturamento : 0
-  );
-
-  if (frete === null || faturamento <= 0) {
-    $('pctFrete').textContent = '—';
-  }
-
-  $('frete').textContent = frete === null
-    ? 'Indisponível'
-    : nf.format(frete);
 
   tabela(redes);
 
@@ -1224,8 +1209,46 @@ function render(d) {
       );
     }
 
-       render(dados);
+    render(dados);
 
+    var consultaFrete = new AbortController();
+    if (carregar.consultaFrete) carregar.consultaFrete.abort();
+    carregar.consultaFrete = consultaFrete;
+
+    rosca('roscaFrete', 'pctFrete', 0);
+    $('pctFrete').textContent = '—';
+    $('frete').textContent = 'Carregando…';
+
+    var parametrosFrete = new URLSearchParams({
+      inicio: inicio,
+      fim: fim,
+      parte: 'frete'
+    });
+
+    void fetch('/api/rentabilidade/dashboard?' + parametrosFrete.toString(), {
+      signal: consultaFrete.signal,
+      cache: 'no-store'
+    })
+      .then(async function(respostaFrete) {
+        var dadosFrete = await respostaFrete.json();
+        if (consultaFrete.signal.aborted) return;
+
+        if (!respostaFrete.ok || !Number.isFinite(dadosFrete.freteTotal)) {
+          throw new Error('Frete Total indisponível.');
+        }
+
+        var totalFrete = dadosFrete.freteTotal;
+        var baseFrete = dados.faturamentoGeral;
+
+        rosca('roscaFrete', 'pctFrete', baseFrete > 0 ? totalFrete / baseFrete : 0);
+        if (!(baseFrete > 0)) $('pctFrete').textContent = '—';
+        $('frete').textContent = nf.format(totalFrete);
+      })
+      .catch(function() {
+        if (!consultaFrete.signal.aborted) {
+          $('frete').textContent = 'Indisponível';
+        }
+      });
     try {
       var dadosMesAtual = dados;
 
