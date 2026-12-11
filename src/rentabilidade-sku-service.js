@@ -32,7 +32,7 @@ export function converterNotaVendaOmieEmLinhasSku(nota) {
     const quantidade = prod?.qCom;
     const mercadoria = prod?.vProd;
     const desconto = prod?.vDesc ?? (totais?.vDesc === 0 ? 0 : null);
-    const st = prod?.vICMSST ?? (totais?.vST === 0 ? 0 : null);
+    const st = prod?.vICMSST ?? 0;
 
     if (
       !codigoSku ||
