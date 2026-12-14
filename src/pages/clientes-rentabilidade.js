@@ -96,7 +96,7 @@ export function clientesRentabilidadePage() {
 
   <section class="barra">
     <div class="acoes-clientes" role="group" aria-label="Ações de clientes">
-      <button class="adicionar-cliente" type="button" title="Adicionar cliente" aria-label="Adicionar cliente" disabled>+</button>
+      <button id="abrirNovaRede" class="adicionar-cliente" type="button" title="Cadastrar rede" aria-label="Cadastrar rede" aria-haspopup="dialog" disabled>+</button>
 
       <button class="editar-cliente" type="button" title="Editar cliente" aria-label="Editar cliente" disabled>
         <svg width="21" height="21" viewBox="0 0 24 24" fill="none"
@@ -124,21 +124,24 @@ export function clientesRentabilidadePage() {
     <strong id="contagem" class="contagem">Carregando...</strong>
   </section>
 
-  <form id="formNovaRede" class="barra" style="display:none">
-  <input
-    id="nomeNovaRede"
-    class="busca"
-    type="text"
-    aria-label="Nome da nova rede"
-    placeholder="Nome da nova rede"
-    minlength="2"
-    maxlength="80"
-    required
-  >
-  <button id="cadastrarRede" class="botao verde" type="submit">
-    Cadastrar rede
-  </button>
-</form>
+  <dialog id="modalNovaRede" class="caixa" aria-labelledby="tituloNovaRede"
+          style="border:0;width:min(440px,calc(100% - 32px));color:var(--text)">
+    <form id="formNovaRede">
+      <h2 id="tituloNovaRede">Cadastrar rede</h2>
+
+      <label class="campo">
+        Nome da nova rede
+        <input id="nomeNovaRede" type="text" minlength="2" maxlength="80" required autofocus>
+      </label>
+
+      <div id="erroNovaRede" class="estado erro" role="alert" hidden></div>
+
+      <div class="rodape-modal">
+        <button id="cancelarNovaRede" class="secundario" type="button">Cancelar</button>
+        <button id="cadastrarRede" class="botao verde" type="submit">Cadastrar rede</button>
+      </div>
+    </form>
+  </dialog>
 
   <p id="estado" class="estado"></p>
 
@@ -506,12 +509,12 @@ async function cadastrarNovaRede(evento) {
     redes = dados.redes;
     preencherOpcoesRedes();
 
-    $('nomeNovaRede').value = '';
+    $('modalNovaRede').close();
     $('estado').className = 'estado';
     $('estado').textContent = 'Rede ' + dados.rede + ' cadastrada.';
   } catch (erro) {
-    $('estado').className = 'estado erro';
-    $('estado').textContent = erro.message;
+    $('erroNovaRede').textContent = erro.message;
+    $('erroNovaRede').hidden = false;
   } finally {
     botao.disabled = false;
   }
@@ -551,8 +554,7 @@ async function cadastrarNovaRede(evento) {
 
       preencherOpcoesRedes();
 
-      $('formNovaRede').style.display =
-        dados.canCadastrarRede ? 'flex' : 'none';
+      $('abrirNovaRede').disabled = !dados.canCadastrarRede;
 
       $('estado').className = 'estado';
       $('estado').textContent = dados.sincronizadoEm
@@ -743,6 +745,20 @@ async function cadastrarNovaRede(evento) {
   $('editar').onclick = abrirModal;
   $('cancelar').onclick = fecharModal;
   $('salvar').onclick = salvar;
+  $('abrirNovaRede').onclick = function () {
+    $('formNovaRede').reset();
+    $('erroNovaRede').hidden = true;
+    $('modalNovaRede').showModal();
+  };
+
+  $('cancelarNovaRede').onclick = function () {
+    if (!$('cadastrarRede').disabled) $('modalNovaRede').close();
+  };
+
+  $('modalNovaRede').addEventListener('cancel', function (evento) {
+    if ($('cadastrarRede').disabled) evento.preventDefault();
+  });
+
   $('formNovaRede').addEventListener('submit', cadastrarNovaRede);
 
   $('modal').addEventListener('click', function (evento) {
