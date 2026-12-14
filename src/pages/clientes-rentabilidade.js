@@ -42,18 +42,98 @@ export function clientesRentabilidadePage() {
     .opcoes-filtro label:hover{background:#edf5fc}
     .acoes-filtro{display:flex;justify-content:flex-end;gap:7px;margin-top:10px}
     .secundario{min-height:32px;border:1px solid #aebfd0;border-radius:5px;padding:6px 9px;background:#fff;color:#244866;font-weight:700;cursor:pointer}
-    #modal { display: none; margin-top: 18px; }
-    #modal.aberto { display: block; }
-
-    #modal > .caixa {
-      width: 100%;
-      max-height: none;
-      border: 1px solid var(--line);
-      box-shadow: none;
+    #modal {
+      display: none;
+      margin-top: 18px;
+      overflow: hidden;
+      background: #fff;
+      border: 1px solid #d5dfe8;
+      border-radius: 12px;
     }
 
-    #modal .rodape-modal {
-      justify-content: flex-start;
+    #modal.aberto { display: block; }
+
+    #modal .edicao-resumo {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 16px 20px;
+      border-bottom: 1px solid #d5dfe8;
+    }
+
+    #modal .edicao-resumo strong { font-size: 16px; }
+    #modal .edicao-resumo span { color: #647789; font-size: 12px; }
+
+    #modal .edicao-guias {
+      display: flex;
+      padding: 12px 18px 0;
+      border-bottom: 1px solid #d5dfe8;
+      background: #fafbfc;
+    }
+
+    #modal .edicao-guia {
+      padding: 12px 20px;
+      border: 1px solid #d5dfe8;
+      border-bottom: 0;
+      border-radius: 6px 6px 0 0;
+      background: #fff;
+      box-shadow: inset 0 3px #168447;
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    #modal .edicao-painel { padding: 24px 20px; }
+    #modal #textoModal { margin: 0 0 18px; color: #647789; font-size: 13px; }
+
+    #modal .grade {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 20px;
+    }
+
+    #modal .campo {
+      gap: 7px;
+      color: #435a70;
+      font-size: 13px;
+      font-weight: 400;
+    }
+
+    #modal .campo input,
+    #modal .campo select {
+      width: 100%;
+      min-width: 0;
+      height: 40px;
+      padding: 8px 10px;
+      border: 1px solid #c6d4e4;
+      background: #fff;
+      color: var(--navy);
+    }
+
+    #modal .edicao-rodape {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 16px 20px;
+      border-top: 1px solid #d5dfe8;
+      background: #fafbfc;
+    }
+
+    #modal #salvar { background: #168447; }
+    #modal #cancelar {
+      min-height: 38px;
+      padding: 8px 16px;
+      border-color: #c6d4e4;
+      border-radius: 7px;
+      color: var(--navy);
+      font-weight: 400;
+    }
+
+    @media (max-width: 900px) {
+      #modal .grade { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+
+    @media (max-width: 560px) {
+      #modal .grade { grid-template-columns: 1fr; }
     }
 
     main.editando-clientes > .barra,
@@ -190,9 +270,17 @@ export function clientesRentabilidadePage() {
     </table>
   </section>
 
-  <div id="modal" class="modal">
-    <section class="caixa">
-      <h2>Editar clientes selecionados</h2>
+  <section id="modal" aria-labelledby="tituloEdicaoClientes">
+    <header class="edicao-resumo">
+      <strong id="tituloEdicaoClientes">Editar clientes selecionados</strong>
+      <span>Editando cadastro</span>
+    </header>
+
+    <div class="edicao-guias">
+      <span class="edicao-guia">Geral</span>
+    </div>
+
+    <div class="edicao-painel">
       <p id="textoModal"></p>
 
       <div class="grade">
@@ -218,13 +306,13 @@ export function clientesRentabilidadePage() {
           <input id="campoComissao" type="number" min="0" max="100" step="0.01" placeholder="Não alterar">
         </label>
       </div>
+    </div>
 
-      <div class="rodape-modal">
-        <button id="cancelar" class="secundario" type="button">Cancelar</button>
-        <button id="salvar" class="botao verde" type="button">Salvar alterações</button>
-      </div>
-    </section>
-  </div>
+    <footer class="edicao-rodape">
+      <button id="salvar" class="botao verde" type="button">Salvar</button>
+      <button id="cancelar" class="secundario" type="button">Cancelar</button>
+    </footer>
+  </section>
 </main>
 
 <script>
@@ -638,6 +726,16 @@ async function cadastrarNovaRede(evento) {
 
   function abrirModal() {
     if (!selecionados.size) return;
+
+        var clienteEditado = selecionados.size === 1
+      ? clientes.find(function (cliente) {
+          return selecionados.has(cliente.codigoParceiro);
+        })
+      : null;
+
+    $('tituloEdicaoClientes').textContent = clienteEditado
+      ? clienteEditado.codigoParceiro + ' — ' + clienteEditado.cliente
+      : 'Editar clientes selecionados';
 
     $('textoModal').textContent =
       selecionados.size +
