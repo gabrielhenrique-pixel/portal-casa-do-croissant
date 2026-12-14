@@ -81,6 +81,28 @@ export function clientesRentabilidadePage() {
     .acoes-clientes .adicionar-cliente { background: #168447; }
     .acoes-clientes .editar-cliente { background: #1769aa; }
     .acoes-clientes .excluir-cliente { background: #c0392b; }
+
+        .acoes-clientes button {
+      transition: transform 150ms ease, box-shadow 150ms ease;
+    }
+
+    .acoes-clientes button:not(:disabled) {
+      cursor: pointer;
+    }
+
+    @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+      .acoes-clientes button:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 4px 8px #102e4933;
+      }
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      .acoes-clientes button:not(:disabled):active {
+        transform: scale(.95);
+        box-shadow: none;
+      }
+    }
   
   </style>
 </head>
