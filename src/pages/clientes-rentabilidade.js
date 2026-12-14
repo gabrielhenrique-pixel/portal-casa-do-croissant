@@ -42,8 +42,25 @@ export function clientesRentabilidadePage() {
     .opcoes-filtro label:hover{background:#edf5fc}
     .acoes-filtro{display:flex;justify-content:flex-end;gap:7px;margin-top:10px}
     .secundario{min-height:32px;border:1px solid #aebfd0;border-radius:5px;padding:6px 9px;background:#fff;color:#244866;font-weight:700;cursor:pointer}
-    .modal{position:fixed;z-index:30;inset:0;display:none;place-items:center;padding:16px;background:#102e4988}
-    .modal.aberto{display:grid}
+    #modal { display: none; margin-top: 18px; }
+    #modal.aberto { display: block; }
+
+    #modal > .caixa {
+      width: 100%;
+      max-height: none;
+      border: 1px solid var(--line);
+      box-shadow: none;
+    }
+
+    #modal .rodape-modal {
+      justify-content: flex-start;
+    }
+
+    main.editando-clientes > .barra,
+    main.editando-clientes > .tabela-wrap,
+    main.editando-clientes > #estado:not(.erro) {
+      display: none;
+    }
     .caixa{width:min(580px,100%);max-height:90vh;overflow:auto;padding:22px;border-radius:14px;background:#fff;box-shadow:0 16px 42px #0005}
     .caixa h2{margin:0 0 6px}
     .caixa p{margin:0 0 16px;color:#607287;font-size:13px}
@@ -631,11 +648,20 @@ async function cadastrarNovaRede(evento) {
     $('campoPromotoria').value = '';
     $('campoComissao').value = '';
 
+    document.querySelector('main').classList.add('editando-clientes');
     $('modal').classList.add('aberto');
+    $('campoRede').focus();
   }
 
   function fecharModal() {
     $('modal').classList.remove('aberto');
+    document.querySelector('main').classList.remove('editando-clientes');
+
+    if (selecionados.size) {
+      $('editar').focus();
+    } else {
+      $('busca').focus();
+    }
   }
 
   function valorPercentual(id) {
@@ -781,10 +807,6 @@ async function cadastrarNovaRede(evento) {
   });
 
   $('formNovaRede').addEventListener('submit', cadastrarNovaRede);
-
-  $('modal').addEventListener('click', function (evento) {
-    if (evento.target === $('modal')) fecharModal();
-  });
 
   carregar();
 })();
