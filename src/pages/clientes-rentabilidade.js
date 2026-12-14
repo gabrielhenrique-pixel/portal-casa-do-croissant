@@ -120,7 +120,7 @@ export function clientesRentabilidadePage() {
     <div class="acoes-clientes" role="group" aria-label="Ações de clientes">
       <button id="abrirNovaRede" class="adicionar-cliente" type="button" title="Cadastrar rede" aria-label="Cadastrar rede" aria-haspopup="dialog" disabled>+</button>
 
-      <button class="editar-cliente" type="button" title="Editar cliente" aria-label="Editar cliente" disabled>
+      <button id="editar" class="editar-cliente" type="button" title="Editar clientes selecionados" aria-label="Editar clientes selecionados" disabled>
         <svg width="21" height="21" viewBox="0 0 24 24" fill="none"
              stroke="currentColor" stroke-width="2" stroke-linecap="round"
              stroke-linejoin="round" aria-hidden="true">
@@ -142,7 +142,6 @@ export function clientesRentabilidadePage() {
     </div>
     <input id="busca" class="busca" placeholder="Pesquisar código, cliente, rede ou percentual">
      <button id="sincronizar" class="botao verde" type="button" hidden>Sincronizar Omie</button>
-    <button id="editar" class="botao" type="button" disabled>Editar selecionados</button>
     <strong id="contagem" class="contagem">Carregando...</strong>
   </section>
 
