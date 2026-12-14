@@ -553,7 +553,6 @@ tbody tr.linha-total td.margem-boa {
             <th>Custo Promotoria</th>
             <th>Contrato (%)</th>
             <th>Custo Contrato</th>
-            <th>Investimentos</th>
             <th>Comissão (%)</th>
             <th>Custo Comissão</th>
             <th>Resultado</th>
@@ -575,7 +574,7 @@ tbody tr.linha-total td.margem-boa {
       var estado = document.getElementById('estado');
       var linhasTabela = document.getElementById('linhasTabela');
       var exportarExcel = document.getElementById('exportarExcel');
-      var quantidadeColunas = 25;
+      var quantidadeColunas = 24;
 
 var itensVisiveis = [];
 
@@ -589,7 +588,7 @@ function tituloDaColuna(indice) {
     'Valor líquido', 'Valor ST', '', 'Faturamento', 'Impostos',
     'Acordos', 'Receita líquida', 'CMV unitário', 'CMV total',
     'Promotoria', 'Custo promotoria', 'Contrato', 'Custo contrato',
-    'Investimentos', 'Comissão', 'Custo comissão', 'Resultado',
+    'Comissão', 'Custo comissão', 'Resultado',
     'Margem', 'Meta margem', 'Gap margem'
   ];
 
@@ -609,7 +608,6 @@ function valorDaColuna(item, indice) {
   var custoPromotoria = valorDoItem(item, ['custoPromotoria']);
   var contrato = valorDoItem(item, ['percentualContrato', 'contrato']);
   var custoContrato = valorDoItem(item, ['custoContrato']);
-  var investimentos = valorDoItem(item, ['investimentos']);
   var comissao = valorDoItem(item, ['percentualComissao', 'comissao']);
   var custoComissao = valorDoItem(item, ['custoComissao']);
   var resultado = valorDoItem(item, ['resultado']);
@@ -636,7 +634,6 @@ function valorDaColuna(item, indice) {
     formatarMoeda(custoPromotoria),
     formatarPercentual(contrato),
     formatarMoeda(custoContrato),
-    'Não integrado',
     formatarPercentual(comissao),
     formatarMoeda(custoComissao),
     formatarMoeda(resultado),
@@ -820,7 +817,6 @@ function formatarMoedaTotal(valor) {
           var custoPromotoria = valorDoItem(item, ['custoPromotoria']);
           var percentualContrato = valorDoItem(item, ['percentualContrato', 'contrato']);
           var custoContrato = valorDoItem(item, ['custoContrato']);
-          var investimentos = valorDoItem(item, ['investimentos']);
           var percentualComissao = valorDoItem(item, ['percentualComissao', 'comissao']);
           var custoComissao = valorDoItem(item, ['custoComissao']);
           var resultado = valorDoItem(item, ['resultado']);
@@ -846,7 +842,6 @@ function formatarMoedaTotal(valor) {
           adicionarCelula(linha, formatarMoeda(custoPromotoria), classeNegativa(custoPromotoria));
           adicionarCelula(linha, formatarPercentual(percentualContrato), classeNegativa(percentualContrato));
           adicionarCelula(linha, formatarMoeda(custoContrato), classeNegativa(custoContrato));
-          adicionarCelula(linha, 'Não integrado');
           adicionarCelula(linha, formatarPercentual(percentualComissao), classeNegativa(percentualComissao));
           adicionarCelula(linha, formatarMoeda(custoComissao), classeNegativa(custoComissao));
           adicionarCelula(linha, formatarMoeda(resultado), classeNegativa(resultado));
@@ -906,7 +901,6 @@ function renderizarTotais(itens) {
     acumulado.cmvTotal += valorDoItem(item, ['cmvTotal']);
     acumulado.custoPromotoria += valorDoItem(item, ['custoPromotoria']);
     acumulado.custoContrato += valorDoItem(item, ['custoContrato']);
-    acumulado.investimentos += valorDoItem(item, ['investimentos']);
     acumulado.custoComissao += valorDoItem(item, ['custoComissao']);
     acumulado.resultado += valorDoItem(item, ['resultado']);
     return acumulado;
@@ -921,7 +915,6 @@ function renderizarTotais(itens) {
     cmvTotal: 0,
     custoPromotoria: 0,
     custoContrato: 0,
-    investimentos: 0,
     custoComissao: 0,
     resultado: 0
   });
@@ -969,7 +962,6 @@ function renderizarTotais(itens) {
   adicionarCelula(linha, formatarMoedaTotal(total.custoPromotoria), classeNegativa(total.custoPromotoria));
   adicionarCelula(linha, formatarPercentual(percentualContrato));
   adicionarCelula(linha, formatarMoedaTotal(total.custoContrato), classeNegativa(total.custoContrato));
-  adicionarCelula(linha, 'Não integrado');
   adicionarCelula(linha, formatarPercentual(percentualComissao));
   adicionarCelula(linha, formatarMoedaTotal(total.custoComissao), classeNegativa(total.custoComissao));
   adicionarCelula(linha, formatarMoedaTotal(total.resultado), classeNegativa(total.resultado));
@@ -1174,7 +1166,6 @@ function exportarExcelFiltrado() {
     'Custo promotoria',
     'Contrato (%)',
     'Custo contrato',
-    'Investimentos',
     'Comissão (%)',
     'Custo comissão',
     'Resultado parcial',
@@ -1294,7 +1285,6 @@ function prepararFiltrosColunas() {
           mostrarEstado(
             itens.length.toLocaleString('pt-BR') +
             (itens.length === 1 ? ' item carregado.' : ' itens carregados.') +
-            ' Resultado e margem parciais: investimentos não integrados.' +
             (itens.some(function(item) { return item.cmvConfigurado === false; })
               ? ' Há itens sem CMV cadastrado.'
               : '')
