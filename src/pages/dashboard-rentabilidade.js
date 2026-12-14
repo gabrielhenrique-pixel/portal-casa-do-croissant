@@ -1223,30 +1223,42 @@ function render(d) {
       parte: 'frete'
     });
 
-    void fetch('/api/rentabilidade/dashboard?' + parametrosFrete.toString(), {
-      signal: consultaFrete.signal,
-      cache: 'no-store'
-    })
-      .then(async function(respostaFrete) {
-        var dadosFrete = await respostaFrete.json();
-        if (consultaFrete.signal.aborted) return;
+    void (async function() {
+      try {
+        for (var tentativa = 1; tentativa <= 10; tentativa++) {
+          if (consultaFrete.signal.aborted) return;
 
-        if (!respostaFrete.ok || !Number.isFinite(dadosFrete.freteTotal)) {
-          throw new Error('Frete Total indisponível.');
+          var respostaFrete = await fetch(
+            '/api/rentabilidade/dashboard?' + parametrosFrete.toString(),
+            { signal: consultaFrete.signal, cache: 'no-store' }
+          );
+
+          if (respostaFrete.status === 503 && tentativa < 10) {
+            await new Promise(function(resolve) { setTimeout(resolve, 5000); });
+            continue;
+          }
+
+          var dadosFrete = await respostaFrete.json();
+          if (consultaFrete.signal.aborted) return;
+
+          if (!respostaFrete.ok || !Number.isFinite(dadosFrete.freteTotal)) {
+            throw new Error('Frete Total indisponível.');
+          }
+
+          var totalFrete = dadosFrete.freteTotal;
+          var baseFrete = dados.faturamentoGeral;
+
+          rosca('roscaFrete', 'pctFrete', baseFrete > 0 ? totalFrete / baseFrete : 0);
+          if (!(baseFrete > 0)) $('pctFrete').textContent = '—';
+          $('frete').textContent = nf.format(totalFrete);
+          return;
         }
-
-        var totalFrete = dadosFrete.freteTotal;
-        var baseFrete = dados.faturamentoGeral;
-
-        rosca('roscaFrete', 'pctFrete', baseFrete > 0 ? totalFrete / baseFrete : 0);
-        if (!(baseFrete > 0)) $('pctFrete').textContent = '—';
-        $('frete').textContent = nf.format(totalFrete);
-      })
-      .catch(function() {
+      } catch {
         if (!consultaFrete.signal.aborted) {
           $('frete').textContent = 'Indisponível';
         }
-      });
+      }
+    })();
     try {
       var dadosMesAtual = dados;
 
