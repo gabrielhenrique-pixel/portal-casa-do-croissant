@@ -216,7 +216,10 @@ async function comCacheExtratoFluxoOmie(
   metodo = 'ListarExtrato'
 ) {
   const validadeMs = 75_000;
-  const limiteReusoMs = metodo === 'ListarExtrato' ? 15 * 60_000 : 74_999;
+  const limiteReusoMs =
+    metodo === 'ListarExtrato' || metodo === 'FreteRentabilidade'
+      ? 15 * 60_000
+      : 74_999;
   const chaveReserva = 'reserva:' + metodo;
 
   function responder(dados, status = 200) {
