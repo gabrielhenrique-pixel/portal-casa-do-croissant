@@ -253,6 +253,118 @@ export function produtosPainelPage({ podeEditar = false } = {}) {
         min-width:980px;
       }
     }
+
+    #edicaoProdutos {
+      margin-top: 18px;
+      overflow: hidden;
+      border: 1px solid #d5dfe8;
+      border-radius: 12px;
+      background: #fff;
+    }
+
+    #edicaoProdutos .edicao-resumo {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 16px 20px;
+      border-bottom: 1px solid #d5dfe8;
+    }
+
+    #edicaoProdutos .edicao-resumo span {
+      color: #647789;
+      font-size: 12px;
+    }
+
+    #edicaoProdutos .edicao-guias {
+      display: flex;
+      padding: 12px 18px 0;
+      border-bottom: 1px solid #d5dfe8;
+      background: #fafbfc;
+    }
+
+    #edicaoProdutos .edicao-guias span {
+      padding: 12px 20px;
+      border: 1px solid #d5dfe8;
+      border-bottom: 0;
+      border-radius: 6px 6px 0 0;
+      box-shadow: inset 0 3px #168447;
+      background: #fff;
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    #edicaoProdutos #barraGrupo {
+      margin: 0;
+      padding: 16px 20px;
+      border-radius: 0;
+    }
+
+    #edicaoProdutos .produto-edicao {
+      padding: 20px;
+      border-top: 1px solid #d5dfe8;
+    }
+
+    #edicaoProdutos .produto-edicao h3 {
+      margin: 0 0 14px;
+      font-size: 14px;
+    }
+
+    #edicaoProdutos .produto-campos {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px 20px;
+    }
+
+    #edicaoProdutos .produto-campos label {
+      font-size: 13px;
+      font-weight: 400;
+    }
+
+    #edicaoProdutos input:not([type="checkbox"]),
+    #edicaoProdutos select {
+      width: 100%;
+      min-width: 0;
+      height: 40px;
+    }
+
+    #edicaoProdutos input[type="checkbox"] {
+      width: 17px;
+      height: 17px;
+      min-height: 0;
+      margin: 0;
+    }
+
+    #rodapeEdicaoProdutos {
+      display: flex;
+      gap: 12px;
+      padding: 16px 20px;
+      border-top: 1px solid #d5dfe8;
+      background: #fafbfc;
+    }
+
+    #rodapeEdicaoProdutos #salvarTodos {
+      width: auto;
+      background: #168447;
+      font-weight: 700;
+    }
+
+    #cancelarEdicaoProdutos {
+      border: 1px solid #c6d4e4;
+      background: #fff;
+      color: #163a5a;
+    }
+
+    @media (max-width: 850px) {
+      #edicaoProdutos .produto-campos {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 560px) {
+      #edicaoProdutos .produto-campos { grid-template-columns: 1fr; }
+    }
+    
   </style>
 </head>
 
@@ -272,7 +384,7 @@ export function produtosPainelPage({ podeEditar = false } = {}) {
     </div>
   </header>
 
-  <div class="barra">
+  <div id="barraProdutos" class="barra">
     <label class="pesquisa">
       PESQUISAR CÓDIGO OU PRODUTO
       <input
@@ -338,7 +450,22 @@ export function produtosPainelPage({ podeEditar = false } = {}) {
     Carregando produtos...
   </p>
 
-  <section class="painel">
+  <section id="edicaoProdutos" hidden aria-labelledby="tituloEdicaoProdutos">
+    <header class="edicao-resumo">
+      <strong id="tituloEdicaoProdutos">Editar produtos</strong>
+      <span>Editando cadastro</span>
+    </header>
+
+    <div class="edicao-guias"><span>Geral</span></div>
+
+    <div id="camposEdicaoProdutos"></div>
+
+    <footer id="rodapeEdicaoProdutos">
+      <button id="cancelarEdicaoProdutos" type="button">Cancelar</button>
+    </footer>
+  </section>
+
+  <section id="painelProdutos" class="painel">
     <h2>PRODUTOS — VENDA (FABRICAÇÃO PRÓPRIA)</h2>
 
     <div class="tabela-area">
@@ -392,6 +519,93 @@ export function produtosPainelPage({ podeEditar = false } = {}) {
   var alterados = new Set();
   var editando = false;
 
+    var camposMovidos = [];
+
+  $('edicaoProdutos').insertBefore(
+    $('barraGrupo'),
+    $('camposEdicaoProdutos')
+  );
+
+  $('rodapeEdicaoProdutos').insertBefore(
+    $('salvarTodos'),
+    $('cancelarEdicaoProdutos')
+  );
+
+  $('salvarTodos').textContent = 'Salvar';
+
+  function montarEdicaoProdutos() {
+    var conteudo = $('camposEdicaoProdutos');
+
+    linhas.forEach(function (linha) {
+      if (linha.tr.hidden) return;
+
+      var bloco = document.createElement('section');
+      bloco.className = 'produto-edicao';
+
+      var titulo = document.createElement('h3');
+      titulo.textContent =
+        linha.produto.codigoProduto + ' — ' + linha.produto.produto;
+      bloco.appendChild(titulo);
+
+      var grade = document.createElement('div');
+      grade.className = 'produto-campos';
+
+      [
+        ['Pacotes por caixa', linha.pacotes],
+        ['CMV (R$)', linha.cmv],
+        ['Grupo de produtos', linha.grupo],
+        ['Usar no painel', linha.usar]
+      ].forEach(function (item) {
+        var campo = item[1];
+        camposMovidos.push({ campo: campo, celula: campo.parentElement });
+
+        var rotulo = document.createElement('label');
+        rotulo.append(item[0], campo);
+        grade.appendChild(rotulo);
+      });
+
+      bloco.appendChild(grade);
+      conteudo.appendChild(bloco);
+    });
+  }
+
+  function atualizarTelaEdicaoProdutos() {
+    if (!editando && camposMovidos.length) {
+      camposMovidos.forEach(function (item) {
+        item.celula.appendChild(item.campo);
+      });
+
+      camposMovidos = [];
+      $('camposEdicaoProdutos').replaceChildren();
+    }
+
+    $('barraProdutos').hidden = editando;
+    $('painelProdutos').hidden = editando;
+    $('edicaoProdutos').hidden = !editando;
+    $('cancelarEdicaoProdutos').disabled = ocupado;
+  }
+
+  $('cancelarEdicaoProdutos').addEventListener('click', function () {
+    if (ocupado || !editando) return;
+
+    if (alterados.size && !confirm('Descartar as alterações não salvas?')) {
+      return;
+    }
+
+    linhas.forEach(function (linha) {
+      if (alterados.has(linha.produto.codigoProduto)) {
+        preencherLinha(linha, linha.produto);
+      }
+    });
+
+    alterados.clear();
+    editando = false;
+    aviso('Produtos carregados.');
+    filtrar();
+    controles();
+    $('editarProdutos').focus();
+  });
+
   function aviso(texto, classe) {
     $('estado').textContent = texto;
     $('estado').className = classe || '';
@@ -405,6 +619,7 @@ export function produtosPainelPage({ podeEditar = false } = {}) {
   }
 
     function controles() {
+    atualizarTelaEdicaoProdutos();
     $('sincronizar').disabled = ocupado || editando;
 
     $('editarProdutos').hidden =
@@ -832,6 +1047,7 @@ export function produtosPainelPage({ podeEditar = false } = {}) {
         return;
       }
 
+      montarEdicaoProdutos();
       editando = true;
       controles();
 
