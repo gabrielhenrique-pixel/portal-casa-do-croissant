@@ -58,6 +58,29 @@ export function clientesRentabilidadePage() {
   color: #204f75;
   border: 1px solid #ffffff;
 }
+
+    .acoes-clientes {
+      display: flex;
+      gap: 10px;
+      flex: 0 0 auto;
+    }
+
+    .acoes-clientes button {
+      display: grid;
+      place-items: center;
+      width: 42px;
+      height: 42px;
+      padding: 0;
+      border: 0;
+      border-radius: 7px;
+      color: #fff;
+      font: 700 26px/1 Arial, sans-serif;
+      opacity: 1;
+    }
+
+    .acoes-clientes .adicionar-cliente { background: #168447; }
+    .acoes-clientes .editar-cliente { background: #1769aa; }
+    .acoes-clientes .excluir-cliente { background: #c0392b; }
   
   </style>
 </head>
@@ -72,6 +95,29 @@ export function clientesRentabilidadePage() {
   </header>
 
   <section class="barra">
+    <div class="acoes-clientes" role="group" aria-label="Ações de clientes">
+      <button class="adicionar-cliente" type="button" title="Adicionar cliente" aria-label="Adicionar cliente" disabled>+</button>
+
+      <button class="editar-cliente" type="button" title="Editar cliente" aria-label="Editar cliente" disabled>
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none"
+             stroke="currentColor" stroke-width="2" stroke-linecap="round"
+             stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 20h9"></path>
+          <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L9 17l-4 1 1-4Z"></path>
+        </svg>
+      </button>
+
+      <button class="excluir-cliente" type="button" title="Excluir cliente" aria-label="Excluir cliente" disabled>
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none"
+             stroke="currentColor" stroke-width="2" stroke-linecap="round"
+             stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 6h18"></path>
+          <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
+          <path d="M5 6l1 14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-14"></path>
+          <path d="M10 10v7M14 10v7"></path>
+        </svg>
+      </button>
+    </div>
     <input id="busca" class="busca" placeholder="Pesquisar código, cliente, rede ou percentual">
      <button id="sincronizar" class="botao verde" type="button" hidden>Sincronizar Omie</button>
     <button id="editar" class="botao" type="button" disabled>Editar selecionados</button>
