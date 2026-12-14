@@ -364,6 +364,44 @@ export function produtosPainelPage({ podeEditar = false } = {}) {
     @media (max-width: 560px) {
       #edicaoProdutos .produto-campos { grid-template-columns: 1fr; }
     }
+
+        .acoes-produtos {
+      display: flex;
+      gap: 10px;
+      flex: 0 0 auto;
+    }
+
+    .acoes-produtos button {
+      display: grid;
+      place-items: center;
+      width: 42px;
+      height: 42px;
+      padding: 0;
+      border: 0;
+      border-radius: 7px;
+      color: #fff;
+      font: 700 26px/1 Arial, sans-serif;
+      transition: transform 150ms ease, box-shadow 150ms ease;
+    }
+
+    .acoes-produtos button:disabled { opacity: 1; }
+    .acoes-produtos .adicionar-produto { background: #168447; }
+    .acoes-produtos .editar-produto { background: #1769aa; }
+    .acoes-produtos .excluir-produto { background: #c0392b; }
+
+    @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+      .acoes-produtos button:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 4px 8px #102e4933;
+      }
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      .acoes-produtos button:not(:disabled):active {
+        transform: scale(.95);
+        box-shadow: none;
+      }
+    }
     
   </style>
 </head>
@@ -385,6 +423,32 @@ export function produtosPainelPage({ podeEditar = false } = {}) {
   </header>
 
   <div id="barraProdutos" class="barra">
+      <div class="acoes-produtos" role="group" aria-label="Ações de produtos">
+      <button class="adicionar-produto" type="button"
+              title="Adicionar produto" aria-label="Adicionar produto" disabled>+</button>
+
+      <button id="editarProdutos" class="editar-produto" type="button"
+              title="Editar produtos" aria-label="Editar produtos" hidden>
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none"
+             stroke="currentColor" stroke-width="2" stroke-linecap="round"
+             stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 20h9"></path>
+          <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L9 17l-4 1 1-4Z"></path>
+        </svg>
+      </button>
+
+      <button class="excluir-produto" type="button"
+              title="Excluir produto" aria-label="Excluir produto" disabled>
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none"
+             stroke="currentColor" stroke-width="2" stroke-linecap="round"
+             stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 6h18"></path>
+          <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
+          <path d="M5 6l1 14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-14"></path>
+          <path d="M10 10v7M14 10v7"></path>
+        </svg>
+      </button>
+    </div>
     <label class="pesquisa">
       PESQUISAR CÓDIGO OU PRODUTO
       <input
@@ -408,16 +472,6 @@ export function produtosPainelPage({ podeEditar = false } = {}) {
 
     <button id="sincronizar" type="button" disabled>
       Atualizar do Sankhya
-    </button>
-
-        <button
-      id="editarProdutos"
-      type="button"
-      title="Editar produtos"
-      aria-label="Editar produtos"
-      hidden
-    >
-      ✎ Editar
     </button>
 
     <button
