@@ -1142,7 +1142,7 @@ export function dashboardVendasPage() {
   <div class="total total-operacao total-devolucao">
     <span>Devoluções</span>
     <strong id="devolucoesValor">—</strong>
-    <small id="devolucoesCaixas">— caixas</small>
+    <small id="devolucoesCaixas" style="display:none"></small>
   </div>
 </div>
       </article>
@@ -1434,13 +1434,17 @@ $('linhas').innerHTML =
               : 'Indisponível'))
       : moeda.format(numero(devolucoes.valor));
 
-    $('devolucoesCaixas').textContent = usandoOmie
-      ? (devolucoes.dadosDesatualizados && devolucoes.consultadoEm
-          ? 'Última consulta: ' + new Date(devolucoes.consultadoEm).toLocaleString('pt-BR', {
-              timeZone: 'America/Sao_Paulo'
-            })
-          : '—')
-      : caixas.format(numero(devolucoes.caixas)) + ' caixas';
+    var campoCaixasDevolvidas = $('devolucoesCaixas');
+    var quantidadeCaixas = usandoOmie
+      ? devolucoes.caixas
+      : numero(devolucoes.caixas);
+
+    campoCaixasDevolvidas.textContent = Number.isFinite(quantidadeCaixas)
+      ? caixas.format(quantidadeCaixas) + (quantidadeCaixas === 1 ? ' caixa' : ' caixas')
+      : '';
+
+    campoCaixasDevolvidas.style.display =
+      Number.isFinite(quantidadeCaixas) ? '' : 'none';
 
     var botaoExibirTodos = $('exibirTodosVendedores');
     botaoExibirTodos.hidden = vendedorBloqueado;
