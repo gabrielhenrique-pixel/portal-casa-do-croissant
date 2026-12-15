@@ -332,6 +332,53 @@ th .cab{
 @media(max-width:900px){.investimento-campos{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.investimento-campos{grid-template-columns:1fr}}
 
+    main { padding: 12px; }
+
+    .topo {
+      padding: 18px 22px;
+      border-radius: 16px;
+      align-items: center;
+    }
+
+    .titulo { gap: 12px; }
+    .titulo h1 { margin: 0; font-size: 26px; }
+
+    .titulo .voltar,
+    .titulo .inicio {
+      width: 45px;
+      height: 45px;
+      flex-shrink: 0;
+      font-size: 22px;
+    }
+
+    .acoes-investimentos,
+    .tabela-area,
+    .mensagem { margin: 12px 0; }
+
+    #edicaoInvestimentos { margin: 18px 0; }
+
+    .acoes-investimentos {
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    .acao-investimento { flex-shrink: 0; }
+
+    #buscaInvestimentos {
+      flex: 1 1 270px;
+      min-width: 0;
+      min-height: 38px;
+      padding: 8px 11px;
+      border: 1px solid #b9cce0;
+      border-radius: 7px;
+      font: inherit;
+    }
+
+    @media (max-width: 650px) {
+      main { padding: 6px; }
+      .topo { padding: 14px; }
+      .titulo h1 { font-size: 20px; }
+    }
   </style>
 </head>
 
@@ -381,6 +428,10 @@ th .cab{
           <path d="M5 6l1 14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-14M10 10v7M14 10v7"></path>
         </svg>
       </button>
+
+      <input id="buscaInvestimentos" type="search"
+             placeholder="Pesquisar rede, tipo, responsável ou status"
+             aria-label="Pesquisar investimentos">
     </div>
 
     <section id="edicaoInvestimentos" hidden aria-labelledby="tituloEdicaoInvestimentos">
@@ -608,10 +659,34 @@ marcarTodos.addEventListener('change', function(evento) {
         });
       }
 
+      function normalizarBuscaInvestimentos(valor) {
+        return String(valor ?? '')
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLocaleLowerCase('pt-BR')
+          .trim();
+      }
+
+      $('buscaInvestimentos').addEventListener('input', function () {
+        renderizar(todosInvestimentos);
+      });
+
       function renderizar(investimentos) {
+        var busca = normalizarBuscaInvestimentos($('buscaInvestimentos').value);
+        var colunasBusca = [
+          'data_inicio', 'data_fim', 'rede', 'tipo', 'tipo_valor',
+          'valor_previsto', 'valor_real', 'responsavel', 'status'
+        ];
+
         exibidos = investimentos.filter(function (item) {
-          return Object.keys(filtros).every(function (campo) {
+          var passaFiltros = Object.keys(filtros).every(function (campo) {
             return filtros[campo].has(valorFiltro(item, campo));
+          });
+
+          if (!passaFiltros || !busca) return passaFiltros;
+
+          return colunasBusca.some(function (campo) {
+            return normalizarBuscaInvestimentos(valorFiltro(item, campo)).includes(busca);
           });
         });
 
