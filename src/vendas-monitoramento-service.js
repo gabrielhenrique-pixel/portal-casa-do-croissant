@@ -4,6 +4,7 @@ import {
 import {
   listarVendedoresCadastrados
 } from './vendas-metas-caixas-service.js';
+import { listarCadastroProdutos } from './produtos-painel-service.js';
 
 const META_MAXIMA = 999999999.99;
 
@@ -128,7 +129,7 @@ async function usarCacheFaturamentoOmie(env, inicio, fim, consultar) {
 export async function listarNotasDevolucaoOmie(env, inicio, fim) {
   return usarCacheFaturamentoOmie(
     env,
-    'devolucoes-detalhadas:' + inicio,
+    'devolucoes-detalhadas-com-chave:' + inicio,
     fim,
     async () => {
       const dataBr = data => data.split('-').reverse().join('/');
@@ -210,6 +211,7 @@ export async function listarNotasDevolucaoOmie(env, inicio, fim) {
            notas.push({
             id: String(id),
             numeroNota: String(ide.nNF || ''),
+            chaveNfe: String(nota.compl?.cChaveNFe || ''),
             dataEmissao: String(ide.dEmi || ''),
             codigoParceiro: String(nota.nfDestInt?.nCodCli || ''),
             parceiro: String(nota.nfDestInt?.cRazao || ''),
@@ -633,6 +635,163 @@ async function consultarCaixasDevolvidasEstoque(env, inicio, fim, local) {
   return { caixas: consulta.notas[0] };
 }
 
+async function consultarCaixasDevolvidasPeloCadastro(env, inicio, fim) {
+  const fiscais = await listarNotasDevolucaoOmie(env, inicio, fim);
+  if (fiscais.error) return fiscais;
+
+  const porChave = new Map(fiscais.notas.map(nota => [nota.chaveNfe, nota]));
+
+  if (porChave.size !== fiscais.notas.length ||
+      [...porChave.keys()].some(chave => !/^\d{44}$/.test(chave))) {
+    return { error: 'Não foi possível identificar as notas de devolução.', status: 502 };
+  }
+
+  if (!porChave.size) return { caixas: 0 };
+
+  const consulta = await usarCacheFaturamentoOmie(
+    env,
+    'caixas-devolvidas-itens-v1:' + inicio,
+    fim,
+    async () => {
+      const br = data => data.split('-').reverse().join('/');
+      const conferidas = new Set();
+      const itens = [];
+      let paginas = 1;
+
+      for (let pagina = 1; pagina <= paginas; pagina++) {
+        const resposta = await fetch(
+          'https://app.omie.com.br/api/v1/produtos/recebimentonfe/',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              call: 'ListarRecebimentos',
+              app_key: env.OMIE_APP_KEY,
+              app_secret: env.OMIE_APP_SECRET,
+              param: [{
+                nPagina: pagina,
+                nRegistrosPorPagina: 100,
+                dtEmissaoDe: br(inicio),
+                dtEmissaoAte: br(fim),
+                cExibirDetalhes: 'S'
+              }]
+            })
+          }
+        );
+
+        const dados = await resposta.json().catch(() => null);
+
+        if (
+          !resposta.ok || dados?.faultcode ||
+          !Array.isArray(dados?.recebimentos) ||
+          dados.nPagina !== pagina ||
+          !Number.isSafeInteger(dados.nTotalPaginas) ||
+          dados.nTotalPaginas < 1 || dados.nTotalPaginas > 30 ||
+          (pagina > 1 && dados.nTotalPaginas !== paginas)
+        ) {
+          return { error: 'Não foi possível conferir os recebimentos do Omie.', status: 502 };
+        }
+
+        paginas = dados.nTotalPaginas;
+
+        for (const recebimento of dados.recebimentos) {
+          const chave = String(recebimento.cabec?.cChaveNFe || recebimento.cabec?.cChaveNfe || '');
+          const nota = porChave.get(chave);
+          if (!nota) continue;
+
+          if (
+            conferidas.has(chave) ||
+            recebimento.infoCadastro?.cCancelada === 'S' ||
+            Math.round(Number(recebimento.cabec?.nValorNFe) * 100) !== nota.valorCentavos ||
+            !recebimento.itensRecebimento?.length
+          ) {
+            return { error: 'Um recebimento não confere com a NF-e de devolução.', status: 502 };
+          }
+
+          for (const item of recebimento.itensRecebimento) {
+            const original = item.itensCabec;
+            const quantidade = original?.nQtdeNFe;
+            const unidade = String(original?.cUnidadeNfe || '').trim().toUpperCase();
+
+            if (!Number.isFinite(quantidade) || quantidade < 0 || !unidade) {
+              return { error: 'Uma devolução veio sem quantidade ou unidade original.', status: 502 };
+            }
+
+            itens.push({
+              idOmie: String(original.nIdProduto || ''),
+              quantidade,
+              unidade
+            });
+          }
+
+          conferidas.add(chave);
+        }
+
+        if (conferidas.size === porChave.size) {
+          const cadastro = await listarCadastroProdutos(env);
+          const codigos = new Map(cadastro.produtos.map(produto => [
+            String(produto.codigoProdutoOmie), String(produto.codigoProduto)
+          ]));
+
+          return {
+            notas: itens.map(item => ({
+              ...item,
+              codigo: codigos.get(item.idOmie) || ''
+            }))
+          };
+        }
+      }
+
+      return { error: 'Faltam recebimentos para apurar todas as devoluções.', status: 502 };
+    }
+  );
+
+  if (consulta.error) return consulta;
+
+  const [configuracoes, vinculos] = await Promise.all([
+    env.DB.prepare(
+      'SELECT codigo_produto, pacotes_por_caixa FROM produtos_painel_config'
+    ).all(),
+    env.DB.prepare(
+      'SELECT id_produto_omie, codigo_produto FROM produtos_painel_vinculos_devolucao'
+    ).all()
+  ]);
+
+  const fatores = new Map((configuracoes.results || []).map(produto => [
+    String(produto.codigo_produto), Number(produto.pacotes_por_caixa)
+  ]));
+  const aliases = new Map((vinculos.results || []).map(produto => [
+    String(produto.id_produto_omie), String(produto.codigo_produto)
+  ]));
+
+  let caixas = 0;
+
+  for (const item of consulta.notas) {
+    if (item.unidade === 'CX' || item.unidade === 'CAIXA') {
+      caixas += item.quantidade;
+      continue;
+    }
+
+    const codigo = aliases.get(item.idOmie) || item.codigo;
+    const fator = fatores.get(codigo);
+    const embalagem = /^CX([1-9]\d*)$/.exec(item.unidade);
+
+    if (!Number.isSafeInteger(fator) || fator <= 0 ||
+        (!embalagem && !['UN', 'UN1', '1UN'].includes(item.unidade))) {
+      return {
+        error: 'Confira Pacotes por caixa e a unidade da devolução do produto ' +
+          (codigo || item.idOmie) + '.',
+        status: 422
+      };
+    }
+
+    const unidades = embalagem ? Number(embalagem[1]) : 1;
+    caixas += item.quantidade * unidades / fator;
+  }
+
+  return { caixas };
+}
+
 export async function testarFaturamentoVendasOmie(
   request,
   env,
@@ -690,9 +849,19 @@ export async function testarFaturamentoVendasOmie(
     }
   }
 
+  if (
+    new URL(request.url).pathname === '/api/vendas/monitoramento' &&
+    parametros.get('parte') === 'caixas-devolvidas-cadastro'
+  ) {
+    if (codigoSelecionado) {
+      return { error: 'A quantidade devolvida não está disponível por vendedor.', status: 403 };
+    }
+
+    return consultarCaixasDevolvidasPeloCadastro(env, inicio, fim);
+  }
+
   const consulta = await listarNotasVendaOmie(env, inicio, fim);
   if (consulta.error) return consulta;
-
   const totaisPorVendedor = new Map();
   let totalCentavos = 0;
   let semVendedorCentavos = 0;
