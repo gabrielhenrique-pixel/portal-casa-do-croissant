@@ -107,8 +107,28 @@ async function usarCacheFaturamentoOmie(env, inicio, fim, consultar) {
       console.error('[PEDIDOS_ABERTOS_OMIE]', detalhe.slice(0, 400));
     }
 
+    let codigo = '';
+
+    if (inicio.startsWith('pedidos-abertos-v1:')) {
+      const mensagem = String(erro?.message || '');
+
+      if (/too many subrequests/i.test(mensagem)) {
+        codigo = 'LIMITE_DE_CHAMADAS';
+      } else if (/timeout|timed out|abort/i.test(mensagem)) {
+        codigo = 'TEMPO_ESGOTADO';
+      } else if (/network|fetch failed|connection|socket/i.test(mensagem)) {
+        codigo = 'FALHA_DE_CONEXAO';
+      } else if (/cannot read properties of (null|undefined)/i.test(mensagem)) {
+        codigo = 'REGISTRO_INCOMPLETO';
+      } else {
+        codigo = 'ERRO_NAO_CLASSIFICADO';
+      }
+    }
+
     novo = {
-      error: 'Não foi possível consultar as notas no Omie.',
+      error: codigo
+        ? 'Não foi possível consultar os pedidos no Omie. Código: ' + codigo
+        : 'Não foi possível consultar as notas no Omie.',
       status: 502
     };
   }
