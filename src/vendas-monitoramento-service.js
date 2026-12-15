@@ -129,7 +129,7 @@ async function usarCacheFaturamentoOmie(env, inicio, fim, consultar) {
 export async function listarNotasDevolucaoOmie(env, inicio, fim) {
   return usarCacheFaturamentoOmie(
     env,
-    'devolucoes-detalhadas-com-chave:' + inicio,
+    'devolucoes-detalhadas-com-item:' + inicio,
     fim,
     async () => {
       const dataBr = data => data.split('-').reverse().join('/');
@@ -217,6 +217,7 @@ export async function listarNotasDevolucaoOmie(env, inicio, fim) {
             parceiro: String(nota.nfDestInt?.cRazao || ''),
             valorCentavos: Math.round(Math.abs(valor) * 100),
             itens: (Array.isArray(nota.det) ? nota.det : []).map(item => ({
+              idItem: String(item.nfProdInt?.nCodItem || ''),
               codigoProduto: String(item.nfProdInt?.nCodProd || ''),
               produto: String(item.prod?.xProd || ''),
               quantidade: item.prod?.qCom ?? null,
@@ -635,7 +636,7 @@ async function consultarCaixasDevolvidasEstoque(env, inicio, fim, local) {
   return { caixas: consulta.notas[0] };
 }
 
-async function consultarCaixasDevolvidasPeloCadastro(env, inicio, fim) {
+export async function consultarCaixasDevolvidasPeloCadastro(env, inicio, fim, detalhar = false) {
   const fiscais = await listarNotasDevolucaoOmie(env, inicio, fim);
   if (fiscais.error) return fiscais;
 
@@ -646,11 +647,11 @@ async function consultarCaixasDevolvidasPeloCadastro(env, inicio, fim) {
     return { error: 'Não foi possível identificar as notas de devolução.', status: 502 };
   }
 
-  if (!porChave.size) return { caixas: 0 };
+  if (!porChave.size) return detalhar ? { caixasPorItem: [] } : { caixas: 0 };
 
   const consulta = await usarCacheFaturamentoOmie(
     env,
-    'caixas-devolvidas-itens-v1:' + inicio,
+    'caixas-devolvidas-itens-v2:' + inicio,
     fim,
     async () => {
       const br = data => data.split('-').reverse().join('/');
@@ -718,6 +719,7 @@ async function consultarCaixasDevolvidasPeloCadastro(env, inicio, fim) {
             }
 
             itens.push({
+              chaveItem: nota.id + ':' + String(original.nIdItem || ''),
               idOmie: String(original.nIdProduto || ''),
               quantidade,
               unidade
@@ -764,32 +766,48 @@ async function consultarCaixasDevolvidasPeloCadastro(env, inicio, fim) {
     String(produto.id_produto_omie), String(produto.codigo_produto)
   ]));
 
-  let caixas = 0;
+    let caixas = 0;
+  const caixasPorItem = new Map();
 
   for (const item of consulta.notas) {
+    let quantidadeCaixas;
+
     if (item.unidade === 'CX' || item.unidade === 'CAIXA') {
-      caixas += item.quantidade;
-      continue;
+      quantidadeCaixas = item.quantidade;
+    } else {
+      const codigo = aliases.get(item.idOmie) || item.codigo;
+      const fator = fatores.get(codigo);
+      const embalagem = /^CX([1-9]\d*)$/.exec(item.unidade);
+
+      if (!Number.isSafeInteger(fator) || fator <= 0 ||
+          (!embalagem && !['UN', 'UN1', '1UN'].includes(item.unidade))) {
+        if (detalhar) continue;
+
+        return {
+          error: 'Confira Pacotes por caixa e a unidade da devolução do produto ' +
+            (codigo || item.idOmie) + '.',
+          status: 422
+        };
+      }
+
+      const unidades = embalagem ? Number(embalagem[1]) : 1;
+      quantidadeCaixas = item.quantidade * unidades / fator;
     }
 
-    const codigo = aliases.get(item.idOmie) || item.codigo;
-    const fator = fatores.get(codigo);
-    const embalagem = /^CX([1-9]\d*)$/.exec(item.unidade);
+    caixas += quantidadeCaixas;
 
-    if (!Number.isSafeInteger(fator) || fator <= 0 ||
-        (!embalagem && !['UN', 'UN1', '1UN'].includes(item.unidade))) {
-      return {
-        error: 'Confira Pacotes por caixa e a unidade da devolução do produto ' +
-          (codigo || item.idOmie) + '.',
-        status: 422
-      };
+    if (detalhar && item.chaveItem && !item.chaveItem.endsWith(':')) {
+      if (caixasPorItem.has(item.chaveItem)) {
+        return { error: 'Um item de devolução foi retornado mais de uma vez.', status: 502 };
+      }
+
+      caixasPorItem.set(item.chaveItem, quantidadeCaixas);
     }
-
-    const unidades = embalagem ? Number(embalagem[1]) : 1;
-    caixas += item.quantidade * unidades / fator;
   }
 
-  return { caixas };
+  return detalhar
+    ? { caixasPorItem: [...caixasPorItem] }
+    : { caixas };
 }
 
 export async function testarFaturamentoVendasOmie(
