@@ -525,6 +525,7 @@ export function produtosPainelPage({ podeEditar = false } = {}) {
     <div class="tabela-area">
       <table>
         <colgroup>
+          <col style="width:4%">
           <col style="width:6%">
           <col style="width:26%">
           <col style="width:7%">
@@ -537,6 +538,11 @@ export function produtosPainelPage({ podeEditar = false } = {}) {
 
         <thead>
           <tr>
+            <th class="centro">
+              <input id="selecionarTodosProdutos" type="checkbox"
+                     aria-label="Selecionar todos os produtos exibidos"
+                     style="width:17px;height:17px;min-height:0" disabled>
+            </th>
             <th>Código</th>
             <th>Produto</th>
             <th>Unidade ERP</th>
@@ -591,7 +597,7 @@ export function produtosPainelPage({ podeEditar = false } = {}) {
     var conteudo = $('camposEdicaoProdutos');
 
     linhas.forEach(function (linha) {
-      if (linha.tr.hidden) return;
+      if (!linha.selecao.checked) return;
 
       var bloco = document.createElement('section');
       bloco.className = 'produto-edicao';
@@ -672,15 +678,52 @@ export function produtosPainelPage({ podeEditar = false } = {}) {
       .toLowerCase();
   }
 
-    function controles() {
+  function atualizarSelecaoProdutos() {
+    var totalVisiveis = 0;
+    var marcadosVisiveis = 0;
+    var totalMarcados = 0;
+    var podeSelecionar = podeEditar && !ocupado && !editando;
+
+    linhas.forEach(function (linha) {
+      linha.selecao.disabled = !podeSelecionar;
+
+      if (linha.selecao.checked) totalMarcados++;
+
+      if (!linha.tr.hidden) {
+        totalVisiveis++;
+        if (linha.selecao.checked) marcadosVisiveis++;
+      }
+    });
+
+    var todos = $('selecionarTodosProdutos');
+    todos.disabled = !podeSelecionar || totalVisiveis === 0;
+    todos.checked = totalVisiveis > 0 && marcadosVisiveis === totalVisiveis;
+    todos.indeterminate =
+      marcadosVisiveis > 0 && marcadosVisiveis < totalVisiveis;
+
+    $('editarProdutos').disabled = !podeSelecionar || totalMarcados === 0;
+  }
+
+  $('selecionarTodosProdutos').addEventListener('change', function () {
+    if (!podeEditar || ocupado || editando) return;
+
+    var marcar = this.checked;
+
+    linhas.forEach(function (linha) {
+      if (!linha.tr.hidden) linha.selecao.checked = marcar;
+    });
+
+    filtrar();
+  });
+
+  function controles() {
     atualizarTelaEdicaoProdutos();
     $('sincronizar').disabled = ocupado || editando;
 
     $('editarProdutos').hidden =
       !podeEditar || editando;
 
-    $('editarProdutos').disabled =
-      ocupado || !podeEditar;
+    atualizarSelecaoProdutos();
 
     $('salvarTodos').hidden =
       !podeEditar || !editando;
@@ -750,6 +793,8 @@ export function produtosPainelPage({ podeEditar = false } = {}) {
       }
     });
 
+    atualizarSelecaoProdutos();
+
     $('contagem').textContent =
       exibidos + ' de ' + linhas.size +
       ' produtos • ' + alterados.size +
@@ -800,6 +845,15 @@ export function produtosPainelPage({ podeEditar = false } = {}) {
         tr.appendChild(td);
         return td;
       }
+
+      var selecao = document.createElement('input');
+      selecao.type = 'checkbox';
+      selecao.setAttribute('aria-label', 'Selecionar produto: ' + produto.produto);
+      selecao.addEventListener('change', filtrar);
+
+      var tdSelecao = celula();
+      tdSelecao.className = 'centro';
+      tdSelecao.appendChild(selecao);
 
       celula(produto.codigoProduto);
       celula(produto.produto);
@@ -856,12 +910,13 @@ export function produtosPainelPage({ podeEditar = false } = {}) {
 
       var linha = {
         tr: tr,
+        selecao: selecao,
         produto: produto,
         pacotes: pacotes,
         cmv: cmv,
         grupo: grupo,
         usar: usar,
-            situacao: situacao
+        situacao: situacao
       };
 
       preencherLinha(linha, produto);
