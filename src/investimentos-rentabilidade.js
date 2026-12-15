@@ -212,6 +212,81 @@ export async function excluirInvestimento(env, id) {
   };
 }
 
+export async function atualizarInvestimentosEmLote(env, itens) {
+  if (!Array.isArray(itens) || !itens.length) {
+    return { error: 'Nenhum investimento informado.', status: 400 };
+  }
+
+  const existentes = new Map(
+    (await listarTodosInvestimentos(env)).map(item => [String(item.id), item])
+  );
+  const redes = await redesRentabilidade(env);
+  const redesPorNome = new Map(redes.map(rede => [normalizarRede(rede), rede]));
+  const ids = new Set();
+  const comandos = [];
+
+  function lerValor(valor, vazio) {
+    if (valor == null || String(valor).trim() === '') return vazio;
+    if (!/^\d+(?:[.,]\d{1,2})?$/.test(String(valor).trim())) return NaN;
+    const numero = Number(String(valor).trim().replace(',', '.'));
+    return Number.isSafeInteger(Math.round(numero * 100)) ? numero : NaN;
+  }
+
+  for (const item of itens) {
+    const id = String(item?.id ?? '');
+    const anterior = existentes.get(id);
+
+    if (!anterior || ids.has(id)) {
+      return { error: 'A lista contém um investimento inexistente ou repetido.', status: 400 };
+    }
+
+    const inicio = dataIsoValida(item.data_inicio);
+    const fim = dataIsoValida(item.data_fim);
+    const redeInformada = String(item.rede ?? '').trim();
+    const rede = redeInformada === anterior.rede
+      ? anterior.rede
+      : redesPorNome.get(normalizarRede(redeInformada));
+    const tipo = String(item.tipo ?? '').trim();
+    const tipoValor = String(item.tipo_valor ?? '').trim().toUpperCase();
+    const previsto = lerValor(item.valor_previsto, 0);
+    const real = lerValor(item.valor_real, null);
+    const responsavel = String(item.responsavel ?? '').trim();
+    const status = String(item.status ?? '').trim();
+    const nome = anterior.rede + ' — ' + anterior.tipo;
+
+    if (!inicio || !fim || fim < inicio || !rede || !tipo || !responsavel || !status) {
+      return {
+        error: nome + ': confira as datas, a rede cadastrada, o tipo, o responsável e o status.',
+        status: 400
+      };
+    }
+
+    if (
+      !['PREVISAO', 'REAL'].includes(tipoValor) ||
+      !Number.isFinite(previsto) ||
+      (real !== null && !Number.isFinite(real)) ||
+      (tipoValor === 'PREVISAO' && previsto <= 0) ||
+      (tipoValor === 'REAL' && !(real > 0))
+    ) {
+      return {
+        error: nome + ': informe um valor positivo para o tipo de valor escolhido.',
+        status: 400
+      };
+    }
+
+    ids.add(id);
+    comandos.push(env.DB.prepare(
+      `UPDATE rentabilidade_investimentos
+       SET data_inicio = ?, data_fim = ?, rede = ?, tipo = ?, tipo_valor = ?,
+           valor_previsto = ?, valor_real = ?, responsavel = ?, status = ?
+       WHERE id = ?`
+    ).bind(inicio, fim, rede, tipo, tipoValor, previsto, real, responsavel, status, id));
+  }
+
+  await env.DB.batch(comandos);
+  return { totalAtualizado: comandos.length };
+}
+
 export async function listarTodosInvestimentos(env) {
   await garantirTabelaInvestimentosRentabilidade(env);
 
