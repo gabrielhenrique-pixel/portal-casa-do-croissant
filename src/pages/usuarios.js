@@ -353,7 +353,7 @@ export function usuariosPage() {
     .acao-usuario:active:not(:disabled) { transform:scale(.95); }
   }
 
-  input.selecao-usuario { width:16px; height:16px; margin:0; }
+  input.selecao-usuario { width:13px; height:13px; margin:0; padding:0; }
   .tabela-area th:first-child,
   .tabela-area td:first-child { width:42px; text-align:center; }
 
@@ -625,8 +625,7 @@ export function usuariosPage() {
         filtrados.forEach((usuario) => {
           const linha = linhas.insertRow();
           const caixa = document.createElement('input');
-          caixa.type = 'radio';
-          caixa.name = 'selecaoUsuario';
+          caixa.type = 'checkbox';
           caixa.className = 'selecao-usuario';
           caixa.value = String(usuario.id);
           caixa.checked = caixa.value === usuarioSelecionado;
@@ -714,8 +713,15 @@ export function usuariosPage() {
       });
 
       linhas.addEventListener('change', (evento) => {
-        if (!evento.target.matches('.selecao-usuario') || excluindo) return;
-        usuarioSelecionado = evento.target.value;
+        const caixa = evento.target;
+        if (!caixa.matches('.selecao-usuario') || excluindo) return;
+
+        usuarioSelecionado = caixa.checked ? caixa.value : '';
+
+        linhas.querySelectorAll('.selecao-usuario').forEach((outra) => {
+          if (outra !== caixa) outra.checked = false;
+        });
+
         atualizarAcoesUsuarios();
       });
 
