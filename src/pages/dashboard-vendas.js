@@ -1639,9 +1639,6 @@ $('linhas').innerHTML =
       render(dados);
       void carregarPedidosAbertos(url, versao);
 
-      if (dados.origem === 'omie' && !dados.vendedorSelecionado && !dados.vendedorBloqueado) {
-        void carregarCaixasDevolvidas(url, versao);
-      }
     } catch (erro) {
       $('estado').textContent = erro.message;
       $('estado').className = 'estado erro';
