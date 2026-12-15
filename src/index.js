@@ -136,6 +136,7 @@ import {
   listarMonitoramentoVendasSankhya,
   testarFaturamentoVendasOmie,
   listarNotasDevolucaoOmie,
+  consultarCaixasDevolvidasPeloCadastro,
   salvarMetaVendedor,
   salvarMetaProduto,
   salvarMetaEmpresaVendas
@@ -1390,6 +1391,17 @@ if (url.pathname === '/api/devolucoes' && request.method === 'GET') {
     return resposta;
   }
 
+  if (parte === 'caixas') {
+    const resultado = await consultarCaixasDevolvidasPeloCadastro(env, inicio, fim, true);
+
+    const resposta = resultado.error
+      ? json({ error: resultado.error }, resultado.status || 502)
+      : json(resultado);
+
+    resposta.headers.set('Cache-Control', 'no-store');
+    return resposta;
+  }
+
   const consulta = await listarNotasDevolucaoOmie(env, inicio, fim);
 
   if (consulta.error) {
@@ -1420,6 +1432,8 @@ if (url.pathname === '/api/devolucoes' && request.method === 'GET') {
       items.push({
         data: nota.dataEmissao.split('/').reverse().join('-'),
         numeroNota: nota.id,
+        chaveItemCaixas: nota.id + ':' + item.idItem,
+        usarCaixasCadastro: true,
         codigoParceiro: nota.codigoParceiro,
         parceiro: nota.parceiro || 'Parceiro não identificado',
         rede: 'REDE NÃO VINCULADA',
