@@ -1425,9 +1425,6 @@ $('linhas').innerHTML =
 
     var usandoOmie = dados.origem === 'omie';
     var devolucoes = dados.devolucoes || {};
-    $('pedidosAFaturarCaixas').textContent = usandoOmie
-      ? '—'
-      : caixas.format(numero(pedidosAFaturar.caixas)) + ' caixas';
 
     $('devolucoesValor').textContent = usandoOmie
       ? (vendedorSelecionado
