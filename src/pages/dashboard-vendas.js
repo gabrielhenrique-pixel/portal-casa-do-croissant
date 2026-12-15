@@ -1536,22 +1536,36 @@ $('linhas').innerHTML =
     }
   }
 
-   async function mostrarCaixasDevolvidasDoCadastro(url, versao) {
+  async function mostrarCaixasDevolvidasDoCadastro(url, versao) {
     try {
-      const resposta = await fetch(
-        url + '&parte=caixas-devolvidas-cadastro',
-        { cache: 'no-store' }
-      );
-      const dados = await resposta.json();
+      for (let tentativa = 1; tentativa <= 7; tentativa++) {
+        if (versao !== versaoPedidosAbertos) return;
 
-      if (versao !== versaoPedidosAbertos ||
-          !resposta.ok || !Number.isFinite(dados.caixas)) return;
+        const resposta = await fetch(
+          url + '&parte=caixas-devolvidas-cadastro',
+          { cache: 'no-store' }
+        );
 
-      const campo = $('devolucoesCaixas');
-      campo.textContent = caixas.format(dados.caixas) +
-        (dados.caixas === 1 ? ' caixa' : ' caixas');
-      campo.style.display = '';
+        if (versao !== versaoPedidosAbertos) return;
+
+        if (resposta.status === 503 && tentativa < 7) {
+          await new Promise(resolve => setTimeout(resolve, 5000));
+          continue;
+        }
+
+        const dados = await resposta.json();
+
+        if (versao !== versaoPedidosAbertos ||
+            !resposta.ok || !Number.isFinite(dados.caixas)) return;
+
+        const campo = $('devolucoesCaixas');
+        campo.textContent = caixas.format(dados.caixas) +
+          (dados.caixas === 1 ? ' caixa' : ' caixas');
+        campo.style.display = '';
+        return;
+      }
     } catch {
+      // O valor em reais continua disponível.
     }
   }
 
