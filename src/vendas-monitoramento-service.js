@@ -246,9 +246,34 @@ async function consultarTotalDevolucoesOmie(env, inicio, fim) {
     0
   );
 
+  let caixas = 0;
+  let quantidadeConferida = true;
+
+  for (const nota of consulta.notas) {
+    if (!nota.itens.length) quantidadeConferida = false;
+
+    for (const item of nota.itens) {
+      const unidade = String(item.unidade || '').trim().toUpperCase();
+
+      if (!unidade) {
+        quantidadeConferida = false;
+        continue;
+      }
+
+      if (unidade !== 'CX') continue;
+
+      if (!Number.isFinite(item.quantidade) || item.quantidade < 0) {
+        quantidadeConferida = false;
+        continue;
+      }
+
+      caixas += item.quantidade;
+    }
+  }
+
   return {
     valor: valorCentavos / 100,
-    caixas: null,
+    caixas: quantidadeConferida ? caixas : null,
     consultadoEm: consulta.consultadoEm,
     dadosDesatualizados: consulta.desatualizado
   };
