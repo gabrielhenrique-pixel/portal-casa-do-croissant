@@ -1544,18 +1544,33 @@ $('linhas').innerHTML =
     $('pedidosEmSeparacaoValor').textContent = '';
 
     try {
-      var resposta = await fetch(url + '&parte=pedidos-abertos', { cache: 'no-store' });
-      var dados = await resposta.json();
+      for (let tentativa = 1; tentativa <= 7; tentativa++) {
+        if (versao !== versaoPedidosAbertos) return;
 
-      if (versao !== versaoPedidosAbertos) return;
+        const resposta = await fetch(
+          url + '&parte=pedidos-abertos',
+          { cache: 'no-store' }
+        );
 
-      if (!resposta.ok || !Number.isFinite(dados.aFaturar) ||
-          !Number.isFinite(dados.emSeparacao)) {
-        throw new Error('Não foi possível carregar os pedidos.');
+        if (versao !== versaoPedidosAbertos) return;
+
+        if (resposta.status === 503 && tentativa < 7) {
+          await new Promise(resolve => setTimeout(resolve, 5000));
+          continue;
+        }
+
+        const dados = await resposta.json();
+        if (versao !== versaoPedidosAbertos) return;
+
+        if (!resposta.ok || !Number.isFinite(dados.aFaturar) ||
+            !Number.isFinite(dados.emSeparacao)) {
+          throw new Error('Não foi possível carregar os pedidos.');
+        }
+
+        $('pedidosAFaturarValor').textContent = moeda.format(dados.aFaturar);
+        $('pedidosEmSeparacaoValor').textContent = moeda.format(dados.emSeparacao);
+        return;
       }
-
-      $('pedidosAFaturarValor').textContent = moeda.format(dados.aFaturar);
-      $('pedidosEmSeparacaoValor').textContent = moeda.format(dados.emSeparacao);
     } catch {
       if (versao !== versaoPedidosAbertos) return;
 
