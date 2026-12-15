@@ -94,7 +94,19 @@ async function usarCacheFaturamentoOmie(env, inicio, fim, consultar) {
 
   try {
     novo = await consultar();
-  } catch {
+  } catch (erro) {
+    if (inicio.startsWith('pedidos-abertos-v1:')) {
+      let detalhe = String(erro?.message || erro?.name || 'Erro sem detalhe');
+
+      for (const credencial of [env.OMIE_APP_KEY, env.OMIE_APP_SECRET]) {
+        if (credencial) {
+          detalhe = detalhe.split(String(credencial)).join('[oculto]');
+        }
+      }
+
+      console.error('[PEDIDOS_ABERTOS_OMIE]', detalhe.slice(0, 400));
+    }
+
     novo = {
       error: 'Não foi possível consultar as notas no Omie.',
       status: 502
