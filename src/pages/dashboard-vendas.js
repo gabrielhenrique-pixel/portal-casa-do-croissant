@@ -1000,6 +1000,20 @@ export function dashboardVendasPage() {
     transform:none;
   }
 }
+
+    .totais-secundarios {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    @media (max-width: 600px) {
+      .totais-secundarios {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .totais-secundarios .total-devolucao {
+        grid-column: 1 / -1;
+      }
+    }
     
   </style>
 </head>
@@ -1118,7 +1132,11 @@ export function dashboardVendasPage() {
   <div class="total total-operacao">
     <span>Pedidos a faturar</span>
     <strong id="pedidosAFaturarValor">—</strong>
-    <small id="pedidosAFaturarCaixas">— caixas</small>
+  </div>
+
+  <div class="total total-operacao">
+    <span>Em separação</span>
+    <strong id="pedidosEmSeparacaoValor">—</strong>
   </div>
 
   <div class="total total-operacao total-devolucao">
@@ -1406,13 +1424,7 @@ $('linhas').innerHTML =
       : 'Defina as metas';
 
     var usandoOmie = dados.origem === 'omie';
-    var pedidosAFaturar = dados.pedidosAFaturar || {};
     var devolucoes = dados.devolucoes || {};
-
-    $('pedidosAFaturarValor').textContent = usandoOmie
-      ? 'Não integrado'
-      : moeda.format(numero(pedidosAFaturar.valor));
-
     $('pedidosAFaturarCaixas').textContent = usandoOmie
       ? '—'
       : caixas.format(numero(pedidosAFaturar.caixas)) + ' caixas';
@@ -1499,8 +1511,36 @@ $('linhas').innerHTML =
       '/dashboard-vendas/metas?' + parametros.toString();
   }
 
+  var versaoPedidosAbertos = 0;
+
+  async function carregarPedidosAbertos(url, versao) {
+    try {
+      var resposta = await fetch(url + '&parte=pedidos-abertos', { cache: 'no-store' });
+      var dados = await resposta.json();
+
+      if (versao !== versaoPedidosAbertos) return;
+
+      if (!resposta.ok || !Number.isFinite(dados.aFaturar) ||
+          !Number.isFinite(dados.emSeparacao)) {
+        throw new Error('Não foi possível carregar os pedidos.');
+      }
+
+      $('pedidosAFaturarValor').textContent = moeda.format(dados.aFaturar);
+      $('pedidosEmSeparacaoValor').textContent = moeda.format(dados.emSeparacao);
+    } catch {
+      if (versao !== versaoPedidosAbertos) return;
+
+      $('pedidosAFaturarValor').textContent = 'Indisponível';
+      $('pedidosEmSeparacaoValor').textContent = 'Indisponível';
+    }
+  }
+
   async function carregar() {
     var botao = $('atualizar');
+    var versao = ++versaoPedidosAbertos;
+
+    $('pedidosAFaturarValor').textContent = '—';
+    $('pedidosEmSeparacaoValor').textContent = '—';
 
     botao.disabled = true;
 
@@ -1529,6 +1569,7 @@ $('linhas').innerHTML =
       }
 
       render(dados);
+      void carregarPedidosAbertos(url, versao);
     } catch (erro) {
       $('estado').textContent = erro.message;
       $('estado').className = 'estado erro';
