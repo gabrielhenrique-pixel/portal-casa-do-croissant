@@ -403,6 +403,13 @@ export function produtosPainelPage({ podeEditar = false } = {}) {
       }
     }
     
+    .tabela-area .campo-produto-edicao {
+      display: none;
+    }
+
+    #estado:empty {
+      display: none;
+    }
   </style>
 </head>
 
@@ -826,6 +833,16 @@ export function produtosPainelPage({ podeEditar = false } = {}) {
     linha.usar.checked = !!produto.habilitado;
     linha.situacao.textContent = produto.situacao;
     linha.situacao.className = 'situacao';
+
+    linha.valoresTabela[0].textContent = linha.pacotes.value || '—';
+    linha.valoresTabela[1].textContent = linha.cmv.value === ''
+      ? '—'
+      : Number(linha.cmv.value).toLocaleString('pt-BR', {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2
+        });
+    linha.valoresTabela[2].textContent = produto.grupo || '—';
+    linha.valoresTabela[3].textContent = produto.habilitado ? 'Sim' : 'Não';
   }
 
   function montar(produtos) {
@@ -918,6 +935,14 @@ export function produtosPainelPage({ podeEditar = false } = {}) {
         usar: usar,
         situacao: situacao
       };
+
+      linha.valoresTabela = [pacotes, cmv, grupo, usar].map(function (campo) {
+        campo.classList.add('campo-produto-edicao');
+
+        var texto = document.createElement('span');
+        campo.parentElement.appendChild(texto);
+        return texto;
+      });
 
       preencherLinha(linha, produto);
 
@@ -1160,9 +1185,7 @@ export function produtosPainelPage({ podeEditar = false } = {}) {
       editando = true;
       controles();
 
-      aviso(
-        'Modo de edição ativo. Altere os produtos e clique em Salvar alterações.'
-      );
+      aviso('');
     }
   );
 
