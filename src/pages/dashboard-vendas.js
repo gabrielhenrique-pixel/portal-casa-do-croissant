@@ -1014,6 +1014,31 @@ export function dashboardVendasPage() {
         grid-column: 1 / -1;
       }
     }
+
+        #pedidosAFaturarValor:empty::before,
+    #pedidosEmSeparacaoValor:empty::before {
+      content: "";
+      display: inline-block;
+      width: 16px;
+      height: 16px;
+      box-sizing: border-box;
+      border: 2px solid #c9d9ea;
+      border-top-color: #1769aa;
+      border-radius: 50%;
+      vertical-align: middle;
+      animation: girar-pedidos-abertos 750ms linear infinite;
+    }
+
+    @keyframes girar-pedidos-abertos {
+      to { transform: rotate(360deg); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      #pedidosAFaturarValor:empty::before,
+      #pedidosEmSeparacaoValor:empty::before {
+        animation: none;
+      }
+    }
     
   </style>
 </head>
@@ -1515,6 +1540,9 @@ $('linhas').innerHTML =
   var versaoPedidosAbertos = 0;
 
   async function carregarPedidosAbertos(url, versao) {
+    $('pedidosAFaturarValor').textContent = '';
+    $('pedidosEmSeparacaoValor').textContent = '';
+
     try {
       var resposta = await fetch(url + '&parte=pedidos-abertos', { cache: 'no-store' });
       var dados = await resposta.json();
