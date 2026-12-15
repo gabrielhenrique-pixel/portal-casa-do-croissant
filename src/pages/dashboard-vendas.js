@@ -1536,67 +1536,22 @@ $('linhas').innerHTML =
     }
   }
 
-    async function carregarCaixasDevolvidas(url, versao) {
-    const campo = $('devolucoesCaixas');
-    const periodo = new URL(url, location.origin).searchParams;
-    const umDia = 86400000;
-
-    function dataIso(ms) {
-      return new Date(ms).toISOString().slice(0, 10);
-    }
-
-    async function somarTrecho(local, inicioMs, fimMs) {
-      if (versao !== versaoPedidosAbertos) return 0;
-
-      const parametros = new URLSearchParams({
-        origem: 'omie',
-        parte: 'caixas-devolvidas-estoque',
-        local: local,
-        inicio: dataIso(inicioMs),
-        fim: dataIso(fimMs)
-      });
-
+   async function mostrarCaixasDevolvidasDoCadastro(url, versao) {
+    try {
       const resposta = await fetch(
-        '/api/vendas/monitoramento?' + parametros.toString(),
+        url + '&parte=caixas-devolvidas-cadastro',
         { cache: 'no-store' }
       );
-
-      if (resposta.status === 413 && inicioMs < fimMs) {
-        const dias = Math.floor((fimMs - inicioMs) / umDia);
-        const meio = inicioMs + Math.floor(dias / 2) * umDia;
-        const primeiraParte = await somarTrecho(local, inicioMs, meio);
-        const segundaParte = await somarTrecho(local, meio + umDia, fimMs);
-        return primeiraParte + segundaParte;
-      }
-
       const dados = await resposta.json();
 
-      if (!resposta.ok || !Number.isFinite(dados.caixas)) {
-        throw new Error('Não foi possível conferir as caixas no estoque.');
-      }
+      if (versao !== versaoPedidosAbertos ||
+          !resposta.ok || !Number.isFinite(dados.caixas)) return;
 
-      return dados.caixas;
-    }
-
-    try {
-      const inicio = Date.parse(periodo.get('inicio') + 'T00:00:00Z');
-      const fim = Date.parse(periodo.get('fim') + 'T00:00:00Z');
-      let total = 0;
-
-      for (const local of ['2893579347', '2908675806']) {
-        for (let dia = inicio; dia <= fim; dia += 7 * umDia) {
-          if (versao !== versaoPedidosAbertos) return;
-          total += await somarTrecho(local, dia, Math.min(dia + 6 * umDia, fim));
-        }
-      }
-
-      if (versao !== versaoPedidosAbertos) return;
-      campo.textContent = caixas.format(total) + (total === 1 ? ' caixa' : ' caixas');
+      const campo = $('devolucoesCaixas');
+      campo.textContent = caixas.format(dados.caixas) +
+        (dados.caixas === 1 ? ' caixa' : ' caixas');
       campo.style.display = '';
     } catch {
-      if (versao !== versaoPedidosAbertos) return;
-      campo.textContent = '';
-      campo.style.display = 'none';
     }
   }
 
@@ -1638,6 +1593,14 @@ $('linhas').innerHTML =
 
       render(dados);
       void carregarPedidosAbertos(url, versao);
+
+      const campoCaixas = $('devolucoesCaixas');
+      campoCaixas.textContent = '';
+      campoCaixas.style.display = 'none';
+
+      if (dados.origem === 'omie' && !dados.vendedorSelecionado && !dados.vendedorBloqueado) {
+        void mostrarCaixasDevolvidasDoCadastro(url, versao);
+      }
 
     } catch (erro) {
       $('estado').textContent = erro.message;
