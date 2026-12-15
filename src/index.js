@@ -77,7 +77,15 @@ import {
   consultarDashboardCache,
   lerEvolucaoSalva
 } from './rentabilidade-cache.js';
-import {redesRentabilidade,salvarInvestimentoRentabilidade,excluirInvestimento,listarTodosInvestimentos,listarInvestimentosPendentes,informarValorRealInvestimento} from './investimentos-rentabilidade.js';
+import {
+  redesRentabilidade,
+  salvarInvestimentoRentabilidade,
+  excluirInvestimento,
+  listarTodosInvestimentos,
+  listarInvestimentosPendentes,
+  informarValorRealInvestimento,
+  atualizarInvestimentosEmLote
+} from './investimentos-rentabilidade.js';
 import { dashboardRentabilidadePage } from './pages/dashboard-rentabilidade.js';
 import { contratosRedePage } from './pages/contratos-rede.js';
 import {
@@ -3907,7 +3915,14 @@ if (!acesso?.permissions.view) {
   try {
     const investimentos = await listarTodosInvestimentos(env);
 
-    return json({ investimentos });
+    return json({
+      investimentos,
+      permissoes: {
+        criar: !!acesso.permissions.create,
+        editar: !!acesso.permissions.update,
+        excluir: !!acesso.permissions.delete
+      }
+    });
   } catch (error) {
     return json(
       {
@@ -3916,6 +3931,35 @@ if (!acesso?.permissions.view) {
       },
       500
     );
+  }
+}
+
+      if (url.pathname === '/api/investimentos' && request.method === 'PUT') {
+  const acesso = await obterAcessoModulo(request, env, 'INVESTIMENTOS');
+
+  if (!acesso?.permissions.view || !acesso.permissions.update) {
+    return json({ error: 'Acesso não autorizado.' }, 403);
+  }
+
+  try {
+    const dados = await bodyAsJson(request);
+    const resultado = await atualizarInvestimentosEmLote(env, dados?.itens);
+
+    if (resultado.error) {
+      return json({ error: resultado.error }, resultado.status);
+    }
+
+    await writeAudit(
+      env,
+      acesso.session.username,
+      'INVESTIMENTO_EDITADO',
+      'Quantidade: ' + resultado.totalAtualizado +
+      ' | IDs: ' + dados.itens.map(item => item.id).join(', ')
+    );
+
+    return json({ ok: true, totalAtualizado: resultado.totalAtualizado });
+  } catch (erro) {
+    return json({ error: erro.message || 'Não foi possível salvar os investimentos.' }, 500);
   }
 }
 
