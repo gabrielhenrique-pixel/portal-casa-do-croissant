@@ -1486,6 +1486,12 @@ export function devolucoesPage() {
 var menuFiltroDevolucao = null;
 
 function quantidadeApresentacaoDevolucao(item) {
+  if (item.usarCaixasCadastro) {
+    return Number.isFinite(item.caixasCadastro)
+      ? { quantidade: item.caixasCadastro, unidade: 'CX' }
+      : null;
+  }
+
   var quantidade = Number(item.quantidade);
   var unidadeItem = String(item.unidadeItem || '').trim();
   var unidadeBase = String(item.unidadeBase || '').trim();
@@ -1873,6 +1879,46 @@ function aplicarIconesVetoriais() {
       }
     }
 
+        async function carregarCaixasPainelDevolucoes(inicio, fim, versao) {
+      var parametros = new URLSearchParams({
+        parte: 'caixas',
+        inicio: inicio,
+        fim: fim
+      });
+
+      try {
+        for (var tentativa = 1; tentativa <= 7; tentativa++) {
+          if (versao !== carregarImpactoSeparado.consultaAtual) return;
+
+          var resposta = await fetch('/api/devolucoes?' + parametros.toString(), {
+            cache: 'no-store'
+          });
+
+          if (resposta.status === 503 && tentativa < 7) {
+            await new Promise(function(resolve) { setTimeout(resolve, 5000); });
+            continue;
+          }
+
+          var dados = await resposta.json();
+
+          if (versao !== carregarImpactoSeparado.consultaAtual ||
+              !resposta.ok || !Array.isArray(dados.caixasPorItem)) return;
+
+          var caixasPorItem = new Map(dados.caixasPorItem);
+
+          devolucoes.forEach(function(item) {
+            item.caixasCadastro = caixasPorItem.get(item.chaveItemCaixas);
+          });
+
+          atualizarIndicadores();
+          montarTabela();
+          return;
+        }
+      } catch {
+        // A consulta de quantidade não impede a exibição dos valores em reais.
+      }
+    }
+
     function carregarDevolucoes() {
   var botao = document.getElementById('aplicarDevolucoes');
 
@@ -1940,6 +1986,10 @@ function aplicarIconesVetoriais() {
             preencherFiltroVendedores(dados);
             preencherFiltros();
             aplicarFiltros();
+
+            if (dados.origem === 'omie') {
+              void carregarCaixasPainelDevolucoes(inicio, fim, versaoConsulta);
+            }
 
             if (dados.origem === 'omie' && dados.podeVerTodos === true) {
               document.getElementById('painelImpacto').hidden = false;
@@ -2155,9 +2205,11 @@ function aplicarIconesVetoriais() {
         formatarMoeda(valorTotal);
 
       document.getElementById('cardQuantidade').textContent =
-        partesQuantidade.length
-          ? partesQuantidade.join(String.fromCharCode(10))
-          : '0';
+        conversoesPendentes > 0
+          ? '—'
+          : partesQuantidade.length
+            ? partesQuantidade.join(String.fromCharCode(10))
+            : '0';
 
       document.getElementById('cardOcorrencias').textContent =
         formatarNumero(ocorrencias);
