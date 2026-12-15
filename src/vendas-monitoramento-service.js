@@ -506,6 +506,133 @@ async function consultarPedidosAbertosOmie(env, inicio, fim, vendedor) {
   return { aFaturar: aFaturar / 100, emSeparacao: emSeparacao / 100 };
 }
 
+const locaisCaixasDevolvidas = new Set(['2893579347', '2908675806']);
+
+async function consultarCaixasDevolvidasEstoque(env, inicio, fim, local) {
+  const reduzirPeriodo = () => ({
+    error: 'Consulta de estoque precisa de um período menor.',
+    status: 413
+  });
+
+  const consulta = await usarCacheFaturamentoOmie(
+    env,
+    'devolucoes-estoque-v1:' + local + ':' + inicio,
+    fim,
+    async () => {
+      const dataBr = data => data.split('-').reverse().join('/');
+      const porProduto = new Map();
+      const movimentosVistos = new Set();
+      let paginas = 1;
+      let totalRegistros = 0;
+
+      async function chamarOmie(servico, call, parametros) {
+        const resposta = await fetch('https://app.omie.com.br/api/v1/' + servico, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            call,
+            app_key: env.OMIE_APP_KEY,
+            app_secret: env.OMIE_APP_SECRET,
+            param: [parametros]
+          })
+        });
+
+        const dados = await resposta.json().catch(() => null);
+        if (!resposta.ok || !dados || dados.faultcode) return null;
+        return dados;
+      }
+
+      for (let pagina = 1; pagina <= paginas; pagina++) {
+        const dados = await chamarOmie('estoque/consulta/', 'ListarMovimentoEstoque', {
+          nPagina: pagina,
+          nRegPorPagina: 50,
+          codigo_local_estoque: Number(local),
+          dDtInicial: dataBr(inicio),
+          dDtFinal: dataBr(fim)
+        });
+
+        if (
+          !Array.isArray(dados?.movProdutoListar) ||
+          !Number.isSafeInteger(dados.nTotPaginas) || dados.nTotPaginas < 0 ||
+          !Number.isSafeInteger(dados.nTotRegistros) || dados.nTotRegistros < 0
+        ) {
+          return { error: 'O Omie não retornou uma lista válida de estoque.', status: 502 };
+        }
+
+        const lista = dados.movProdutoListar;
+        if (pagina === 1 && dados.nTotRegistros === 0 && !lista.length) break;
+
+        if (pagina === 1) {
+          paginas = dados.nTotPaginas;
+          totalRegistros = dados.nTotRegistros;
+          if (paginas > 25) return reduzirPeriodo();
+        }
+
+        if (
+          paginas < 1 || dados.nPagina !== pagina ||
+          dados.nTotPaginas !== paginas || dados.nTotRegistros !== totalRegistros ||
+          !lista.length
+        ) {
+          return { error: 'A lista de estoque mudou durante a consulta.', status: 502 };
+        }
+
+        for (const movimento of lista) {
+          const id = String(movimento.idMov || '');
+
+          if (!id || movimentosVistos.has(id) ||
+              String(movimento.codigo_local_estoque) !== local) {
+            return { error: 'O Omie retornou um movimento de estoque inconsistente.', status: 502 };
+          }
+          movimentosVistos.add(id);
+
+          if (
+            movimento.codOrigem !== 'DVP' ||
+            movimento.tipo !== 'entrada' ||
+            movimento.cancelamento !== 'N'
+          ) continue;
+
+          const produto = movimento.idProd;
+          const quantidade = movimento.qtde;
+
+          if (!Number.isSafeInteger(produto) || produto < 1 ||
+              !Number.isFinite(quantidade) || quantidade <= 0) {
+            return { error: 'Uma devolução veio sem produto ou quantidade válida.', status: 502 };
+          }
+
+          porProduto.set(produto, (porProduto.get(produto) || 0) + quantidade);
+        }
+      }
+
+      if (movimentosVistos.size !== totalRegistros) {
+        return { error: 'A contagem de movimentos não confere com o Omie.', status: 502 };
+      }
+
+      if (paginas + porProduto.size > 40) return reduzirPeriodo();
+
+      let caixas = 0;
+
+      for (const [codigo, quantidade] of porProduto) {
+        const produto = await chamarOmie('geral/produtos/', 'ConsultarProduto', {
+          codigo_produto: codigo
+        });
+
+        const unidade = String(produto?.unidade || '').trim().toUpperCase();
+
+        if (!unidade || Number(produto.codigo_produto) !== codigo) {
+          return { error: 'Não foi possível confirmar a unidade de um produto.', status: 502 };
+        }
+
+        if (unidade === 'CX') caixas += quantidade;
+      }
+
+      return { notas: [caixas] };
+    }
+  );
+
+  if (consulta.error) return consulta;
+  return { caixas: consulta.notas[0] };
+}
+
 export async function testarFaturamentoVendasOmie(
   request,
   env,
@@ -543,11 +670,24 @@ export async function testarFaturamentoVendasOmie(
     return { error: 'Vendedor não cadastrado no portal.', status: 400 };
   }
 
-  if (
-    new URL(request.url).pathname === '/api/vendas/monitoramento' &&
-    parametros.get('parte') === 'pedidos-abertos'
-  ) {
-    return consultarPedidosAbertosOmie(env, inicio, fim, codigoOmieSelecionado);
+  if (new URL(request.url).pathname === '/api/vendas/monitoramento') {
+    if (parametros.get('parte') === 'pedidos-abertos') {
+      return consultarPedidosAbertosOmie(env, inicio, fim, codigoOmieSelecionado);
+    }
+
+    if (parametros.get('parte') === 'caixas-devolvidas-estoque') {
+      if (codigoSelecionado) {
+        return { error: 'A quantidade de estoque não está disponível por vendedor.', status: 403 };
+      }
+
+      const local = parametros.get('local') || '';
+
+      if (!locaisCaixasDevolvidas.has(local)) {
+        return { error: 'Local de estoque inválido.', status: 400 };
+      }
+
+      return consultarCaixasDevolvidasEstoque(env, inicio, fim, local);
+    }
   }
 
   const consulta = await listarNotasVendaOmie(env, inicio, fim);
