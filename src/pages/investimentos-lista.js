@@ -274,6 +274,64 @@ th .cab{
     margin-right:6px;
   }
 }
+
+[hidden]{display:none!important}
+.acoes-investimentos{
+  display:flex;gap:10px;margin:12px 8px;padding:14px;
+  border-radius:14px;background:#fff;box-shadow:0 3px 10px #1231
+}
+.acao-investimento{
+  display:grid;place-items:center;width:42px;height:42px;padding:0;
+  border:0;border-radius:7px;color:#fff;text-decoration:none;
+  font:700 26px/1 Arial,sans-serif;cursor:pointer
+}
+.acao-investimento:disabled{cursor:not-allowed}
+.acao-nova{background:#168447}
+.acao-editar{background:#1769aa}
+.acao-excluir{background:#c0392b}
+@media(hover:hover) and (prefers-reduced-motion:no-preference){
+  .acao-investimento{transition:transform 150ms ease,box-shadow 150ms ease}
+  .acao-investimento:hover:not(:disabled){
+    transform:translateY(-2px);box-shadow:0 4px 8px #102e4933
+  }
+  .acao-investimento:active:not(:disabled){transform:scale(.95)}
+}
+#edicaoInvestimentos{
+  margin:18px 8px;overflow:hidden;border:1px solid #d5dfe8;
+  border-radius:12px;background:#fff
+}
+.edicao-resumo,.edicao-rodape{
+  display:flex;align-items:center;gap:12px;padding:16px 20px
+}
+.edicao-resumo{justify-content:space-between;border-bottom:1px solid #d5dfe8}
+.edicao-resumo span{color:#647789;font-size:12px}
+.edicao-guias{
+  display:flex;padding:12px 18px 0;
+  border-bottom:1px solid #d5dfe8;background:#fafbfc
+}
+.edicao-guias span{
+  padding:12px 20px;border:1px solid #d5dfe8;border-bottom:0;
+  border-radius:6px 6px 0 0;box-shadow:inset 0 3px #168447;
+  background:#fff;font-size:13px;font-weight:700
+}
+.investimento-edicao{
+  margin:0;padding:20px;border:0;border-bottom:1px solid #d5dfe8
+}
+.investimento-edicao h3{margin:0 0 14px;font-size:14px}
+.investimento-campos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+.investimento-campos label{display:grid;gap:7px;color:#435a70;font-size:13px}
+.investimento-campos input,.investimento-campos select{
+  width:100%;min-width:0;height:40px;padding:8px 10px;border:1px solid #c6d4e4;
+  border-radius:6px;background:#fff;color:var(--navy);font:inherit
+}
+.edicao-rodape{background:#fafbfc}
+.edicao-rodape button{min-height:38px;padding:8px 16px;border-radius:7px;cursor:pointer}
+.edicao-rodape button:disabled{opacity:.55;cursor:not-allowed}
+#salvarInvestimentos{border:0;background:#168447;color:#fff;font-weight:700}
+#cancelarInvestimentos{border:1px solid #c6d4e4;background:#fff;color:var(--navy)}
+@media(max-width:900px){.investimento-campos{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.investimento-campos{grid-template-columns:1fr}}
+
   </style>
 </head>
 
@@ -293,17 +351,59 @@ th .cab{
     <h1>Investimentos</h1>
   </div>
 
-  <a class="novo" href="/investimentos/novo">
-    + Novo investimento
-  </a>
 </div>
 
     <div id="mensagem" class="mensagem"></div>
 
-    <section class="tabela-area">
+    <div id="acoesInvestimentos" class="acoes-investimentos" role="group" aria-label="Ações de investimentos">
+      <a id="novoInvestimento" href="/investimentos/novo"
+         class="acao-investimento acao-nova" title="Novo investimento"
+         aria-label="Novo investimento" hidden>+</a>
+
+      <button id="editarInvestimentos" class="acao-investimento acao-editar"
+              type="button" title="Editar selecionados"
+              aria-label="Editar selecionados" disabled>
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none"
+             stroke="currentColor" stroke-width="2" stroke-linecap="round"
+             stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 20h9"></path>
+          <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L9 17l-4 1 1-4Z"></path>
+        </svg>
+      </button>
+
+      <button id="excluirInvestimentos" class="acao-investimento acao-excluir"
+              type="button" title="Excluir selecionados"
+              aria-label="Excluir selecionados" disabled>
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none"
+             stroke="currentColor" stroke-width="2" stroke-linecap="round"
+             stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 6h18M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
+          <path d="M5 6l1 14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-14M10 10v7M14 10v7"></path>
+        </svg>
+      </button>
+    </div>
+
+    <section id="edicaoInvestimentos" hidden aria-labelledby="tituloEdicaoInvestimentos">
+      <header class="edicao-resumo">
+        <strong id="tituloEdicaoInvestimentos">Editar investimentos</strong>
+        <span>Editando cadastro</span>
+      </header>
+      <div class="edicao-guias"><span>Geral</span></div>
+      <div id="camposInvestimentos"></div>
+      <footer class="edicao-rodape">
+        <button id="salvarInvestimentos" type="button">Salvar</button>
+        <button id="cancelarInvestimentos" type="button">Cancelar</button>
+      </footer>
+    </section>
+
+    <section id="listaInvestimentos" class="tabela-area">
       <table>
         <thead>
   <tr>
+      <th>
+      <input id="todosVisiveis" type="checkbox"
+             aria-label="Selecionar todos os investimentos exibidos" disabled>
+    </th>
     <th><span class="cab">Data inicial <button class="filtro" data-filtrar="data_inicio" type="button">▾</button></span></th>
     <th><span class="cab">Data final <button class="filtro" data-filtrar="data_fim" type="button">▾</button></span></th>
     <th><span class="cab">Rede <button class="filtro" data-filtrar="rede" type="button">▾</button></span></th>
@@ -313,7 +413,6 @@ th .cab{
     <th><span class="cab">Valor real <button class="filtro" data-filtrar="valor_real" type="button">▾</button></span></th>
     <th><span class="cab">Responsável <button class="filtro" data-filtrar="responsavel" type="button">▾</button></span></th>
     <th><span class="cab">Status <button class="filtro" data-filtrar="status" type="button">▾</button></span></th>
-    <th>Ações</th>
   </tr>
 </thead>
 
@@ -464,146 +563,314 @@ marcarTodos.addEventListener('change', function(evento) {
   };
 }
 
-      function renderizar(investimentos) {
-      investimentos = investimentos.filter(function(item) {
-      return Object.keys(filtros).every(function(campo) {
-      return !filtros[campo] ||
-      filtros[campo].has(valorFiltro(item, campo));
-  });
-});
-        var corpo = document.getElementById('linhas');
-        var vazio = document.getElementById('vazio');
+      var $ = function (id) { return document.getElementById(id); };
+      var selecionados = new Set();
+      var exibidos = [];
+      var formularios = [];
+      var permissoes = {};
+      var editando = false;
+      var ocupado = false;
 
-        corpo.innerHTML = '';
+      function limparErro() {
+        $('mensagem').textContent = '';
+        $('mensagem').classList.remove('visivel');
+      }
 
-        if (!investimentos.length) {
-          vazio.classList.add('visivel');
-          return;
-        }
+      function controles() {
+        var marcados = exibidos.filter(function (item) {
+          return selecionados.has(String(item.id));
+        }).length;
 
-        vazio.classList.remove('visivel');
+        $('novoInvestimento').hidden = !permissoes.criar;
+        $('editarInvestimentos').disabled =
+          ocupado || !permissoes.editar || !selecionados.size;
+        $('excluirInvestimentos').disabled =
+          ocupado || !permissoes.excluir || !selecionados.size;
 
-        investimentos.forEach(function(item) {
-          var tipoValor = String(item.tipo_valor || '').toUpperCase();
-          var classeTipo = tipoValor === 'REAL'
-            ? 'tipo-real'
-            : 'tipo-previsto';
+        $('todosVisiveis').disabled =
+          ocupado || !(permissoes.editar || permissoes.excluir) || !exibidos.length;
+        $('todosVisiveis').checked = exibidos.length > 0 && marcados === exibidos.length;
+        $('todosVisiveis').indeterminate = marcados > 0 && marcados < exibidos.length;
 
-          var textoTipo = tipoValor === 'REAL'
-            ? 'Real'
-            : 'Previsão';
+        $('linhas').querySelectorAll('input[type="checkbox"]').forEach(function (caixa) {
+          caixa.disabled = ocupado || !(permissoes.editar || permissoes.excluir);
+          caixa.checked = selecionados.has(caixa.value);
+        });
 
-          var linha = document.createElement('tr');
+        $('acoesInvestimentos').hidden = editando;
+        $('listaInvestimentos').hidden = editando;
+        $('edicaoInvestimentos').hidden = !editando;
+        $('salvarInvestimentos').disabled = ocupado || !editando;
+        $('cancelarInvestimentos').disabled = ocupado;
 
-          linha.innerHTML =
-            '<td>' + dataBr(item.data_inicio) + '</td>' +
-            '<td>' + dataBr(item.data_fim) + '</td>' +
-            '<td>' + esc(item.rede) + '</td>' +
-            '<td>' + esc(item.tipo) + '</td>' +
-            '<td class="' + classeTipo + '">' +
-              textoTipo +
-            '</td>' +
-            '<td class="valor">' +
-              valorOuTraco(item.valor_previsto) +
-            '</td>' +
-            '<td class="valor">' +
-              valorOuTraco(item.valor_real) +
-            '</td>' +
-            '<td>' + esc(item.responsavel) + '</td>' +
-            '<td>' + esc(item.status) + '</td>' +
-            '<td>' +
-            '<button ' +
-            'class="excluir" ' +
-            'type="button" ' +
-            'data-id="' + esc(item.id) + '">' +
-            'Excluir' +
-         '</button>' +
-       '</td>';
-
-          corpo.appendChild(linha);
+        formularios.forEach(function (registro) {
+          registro.form.disabled = ocupado;
         });
       }
 
+      function renderizar(investimentos) {
+        exibidos = investimentos.filter(function (item) {
+          return Object.keys(filtros).every(function (campo) {
+            return filtros[campo].has(valorFiltro(item, campo));
+          });
+        });
+
+        var corpo = $('linhas');
+        corpo.replaceChildren();
+        $('vazio').classList.toggle('visivel', !exibidos.length);
+
+        exibidos.forEach(function (item) {
+          var linha = document.createElement('tr');
+          var caixa = document.createElement('input');
+          caixa.type = 'checkbox';
+          caixa.value = String(item.id);
+          caixa.setAttribute('aria-label', 'Selecionar ' + item.rede + ' — ' + item.tipo);
+          linha.insertCell().appendChild(caixa);
+
+          [
+            'data_inicio', 'data_fim', 'rede', 'tipo', 'tipo_valor',
+            'valor_previsto', 'valor_real', 'responsavel', 'status'
+          ].forEach(function (campo) {
+            var celula = linha.insertCell();
+            celula.textContent = valorFiltro(item, campo);
+            if (campo === 'valor_previsto' || campo === 'valor_real') celula.className = 'valor';
+            if (campo === 'tipo_valor') {
+              celula.className = celula.textContent === 'Real' ? 'tipo-real' : 'tipo-previsto';
+            }
+          });
+
+          corpo.appendChild(linha);
+        });
+
+        controles();
+      }
+
+      async function requisicao(caminho, opcoes) {
+        var resposta = await fetch(caminho, opcoes);
+        var dados = await resposta.json().catch(function () { return {}; });
+
+        if (!resposta.ok) {
+          throw new Error(dados.error || 'Não foi possível concluir a operação.');
+        }
+
+        return dados;
+      }
+
       async function carregar() {
-        try {
-          var resposta = await fetch('/api/investimentos');
-          var dados = await resposta.json();
+        var dados = await requisicao('/api/investimentos', { cache: 'no-store' });
+        todosInvestimentos = Array.isArray(dados.investimentos) ? dados.investimentos : [];
+        permissoes = dados.permissoes || {};
 
-          if (!resposta.ok) {
-            throw new Error(
-              dados.error || 'Não foi possível carregar os investimentos.'
-            );
+        var idsAtuais = new Set(todosInvestimentos.map(function (item) { return String(item.id); }));
+        selecionados.forEach(function (id) {
+          if (!idsAtuais.has(id)) selecionados.delete(id);
+        });
+
+        renderizar(todosInvestimentos);
+      }
+
+      var campos = [
+        ['data_inicio', 'Data inicial', 'date'],
+        ['data_fim', 'Data final', 'date'],
+        ['rede', 'Rede', 'text'],
+        ['tipo', 'Tipo', ['BONIFICAÇÃO', 'DEGUSTAÇÃO', 'SELL OUT', 'ACORDO COMERCIAL', 'REBAIXA/ QUEBRA', 'ENDOMARKETING', 'OUTROS']],
+        ['tipo_valor', 'Tipo do valor', [['PREVISAO', 'Previsão'], ['REAL', 'Real']]],
+        ['valor_previsto', 'Valor previsto (R$)', 'number'],
+        ['valor_real', 'Valor real (R$)', 'number'],
+        ['responsavel', 'Responsável', 'text'],
+        ['status', 'Status', ['OK', 'Parcial', 'PAGO', 'pendente', 'Em aberto']]
+      ];
+
+      function lerFormulario(registro) {
+        var item = { id: registro.id };
+        campos.forEach(function (campo) {
+          item[campo[0]] = registro.form.querySelector('[name="' + campo[0] + '"]').value;
+        });
+        return item;
+      }
+
+      function fecharEdicao() {
+        editando = false;
+        formularios = [];
+        $('camposInvestimentos').replaceChildren();
+        controles();
+      }
+
+      $('linhas').addEventListener('change', function (evento) {
+        var caixa = evento.target;
+        if (!caixa.matches('input[type="checkbox"]') || caixa.disabled) return;
+        if (caixa.checked) selecionados.add(caixa.value);
+        else selecionados.delete(caixa.value);
+        controles();
+      });
+
+      $('todosVisiveis').addEventListener('change', function () {
+        if (this.disabled) return;
+        var marcar = this.checked;
+        exibidos.forEach(function (item) {
+          var id = String(item.id);
+          if (marcar) selecionados.add(id);
+          else selecionados.delete(id);
+        });
+        controles();
+      });
+
+      $('editarInvestimentos').onclick = function () {
+        if (this.disabled) return;
+        limparErro();
+        editando = true;
+
+        formularios = todosInvestimentos.filter(function (item) {
+          return selecionados.has(String(item.id));
+        }).map(function (item) {
+          var bloco = document.createElement('fieldset');
+          bloco.className = 'investimento-edicao';
+
+          var titulo = document.createElement('h3');
+          titulo.textContent = item.rede + ' — ' + item.tipo + ' · ' + dataBr(item.data_inicio);
+          bloco.appendChild(titulo);
+
+          var grade = document.createElement('div');
+          grade.className = 'investimento-campos';
+
+          campos.forEach(function (campo) {
+            var valor = String(item[campo[0]] ?? '');
+            var rotulo = document.createElement('label');
+            var entrada;
+
+            if (Array.isArray(campo[2])) {
+              entrada = document.createElement('select');
+              campo[2].forEach(function (opcao) {
+                var par = Array.isArray(opcao) ? opcao : [opcao, opcao];
+                entrada.add(new Option(par[1], par[0]));
+              });
+              if (!Array.from(entrada.options).some(function (opcao) { return opcao.value === valor; })) {
+                entrada.add(new Option(valor, valor));
+              }
+            } else {
+              entrada = document.createElement('input');
+              entrada.type = campo[2];
+              if (entrada.type === 'number') {
+                entrada.min = '0';
+                entrada.step = '0.01';
+              }
+            }
+
+            entrada.name = campo[0];
+            entrada.value = valor;
+            entrada.required = campo[2] !== 'number';
+            rotulo.append(campo[1], entrada);
+            grade.appendChild(rotulo);
+          });
+
+          bloco.appendChild(grade);
+          $('camposInvestimentos').appendChild(bloco);
+
+          var registro = { id: String(item.id), form: bloco };
+          registro.original = JSON.stringify(lerFormulario(registro));
+          return registro;
+        });
+
+        controles();
+        $('camposInvestimentos').querySelector('input, select')?.focus();
+      };
+
+      $('cancelarInvestimentos').onclick = function () {
+        if (ocupado) return;
+        limparErro();
+        fecharEdicao();
+        $('editarInvestimentos').focus();
+      };
+
+      $('salvarInvestimentos').onclick = async function () {
+        if (ocupado || !editando || !permissoes.editar) return;
+        limparErro();
+
+        for (var registro of formularios) {
+          for (var entrada of registro.form.querySelectorAll('input, select')) {
+            if (!entrada.reportValidity()) return;
           }
+        }
 
-          todosInvestimentos = Array.isArray(dados.investimentos)
-  ? dados.investimentos
-  : [];
+        var itens = formularios.map(function (registro) {
+          return { dados: lerFormulario(registro), original: registro.original };
+        }).filter(function (registro) {
+          return JSON.stringify(registro.dados) !== registro.original;
+        }).map(function (registro) {
+          return registro.dados;
+        });
 
-renderizar(todosInvestimentos);
+        if (!itens.length) {
+          fecharEdicao();
+          return;
+        }
+
+        ocupado = true;
+        controles();
+
+        try {
+          await requisicao('/api/investimentos', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ itens: itens })
+          });
+          selecionados.clear();
+          fecharEdicao();
+          await carregar();
         } catch (erro) {
           mostrarErro(erro.message);
+        } finally {
+          ocupado = false;
+          controles();
         }
-      }
+      };
 
-      document.addEventListener('click', function(evento) {
-  var botaoFiltro = evento.target.closest('[data-filtrar]');
+      $('excluirInvestimentos').onclick = async function () {
+        if (this.disabled) return;
+        var ids = Array.from(selecionados);
 
-  if (botaoFiltro) {
-    evento.stopPropagation();
-    abrirFiltro(botaoFiltro.dataset.filtrar, botaoFiltro);
-    return;
-  }
+        if (!window.confirm('Excluir ' + ids.length + ' investimento(s) selecionado(s)? Esta ação não pode ser desfeita.')) return;
 
-  if (filtroAberto && !filtroAberto.contains(evento.target)) {
-    filtroAberto.remove();
-    filtroAberto = null;
-  }
-});
+        limparErro();
+        ocupado = true;
+        controles();
 
-      document.getElementById('linhas').addEventListener(
-  'click',
-  async function(evento) {
-    var botao = evento.target.closest('.excluir');
+        var excluidos = 0;
+        try {
+          for (var id of ids) {
+            await requisicao('/api/investimentos/' + encodeURIComponent(id), { method: 'DELETE' });
+            selecionados.delete(id);
+            excluidos++;
+          }
+        } catch (erro) {
+          mostrarErro(excluidos + ' de ' + ids.length + ' exclusões confirmadas. ' + erro.message);
+        } finally {
+          try {
+            await carregar();
+          } catch (erro) {
+            mostrarErro('Não foi possível atualizar a lista: ' + erro.message);
+          }
+          ocupado = false;
+          controles();
+        }
+      };
 
-    if (!botao) {
-      return;
-    }
+      document.addEventListener('click', function (evento) {
+        var botaoFiltro = evento.target.closest('[data-filtrar]');
 
-    var id = botao.getAttribute('data-id');
+        if (botaoFiltro && !editando && !ocupado) {
+          evento.stopPropagation();
+          abrirFiltro(botaoFiltro.dataset.filtrar, botaoFiltro);
+          return;
+        }
 
-    if (!window.confirm(
-      'Excluir este investimento? Esta ação não pode ser desfeita.'
-    )) {
-      return;
-    }
+        if (filtroAberto && !filtroAberto.contains(evento.target)) {
+          filtroAberto.remove();
+          filtroAberto = null;
+        }
+      });
 
-    botao.disabled = true;
-    botao.textContent = 'Excluindo...';
-
-    try {
-      var resposta = await fetch(
-        '/api/investimentos/' + encodeURIComponent(id),
-        { method:'DELETE' }
-      );
-
-      var dados = await resposta.json();
-
-      if (!resposta.ok) {
-        throw new Error(
-          dados.error || 'Não foi possível excluir o investimento.'
-        );
-      }
-
-      await carregar();
-    } catch (erro) {
-      mostrarErro(erro.message);
-      botao.disabled = false;
-      botao.textContent = 'Excluir';
-    }
-  }
-);
-
-      carregar();
+      carregar().catch(function (erro) { mostrarErro(erro.message); });
     })();
   </script>
 </body>
