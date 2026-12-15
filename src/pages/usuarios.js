@@ -330,6 +330,75 @@ export function usuariosPage() {
 
     .rodape-modal button { width:100%; }
   }
+
+  [hidden] { display:none !important; }
+
+  .acoes { flex-wrap:wrap; }
+  .busca { flex:1 1 270px; min-width:0; max-width:100%; }
+
+  .acao-usuario {
+    display:grid; place-items:center; flex:0 0 42px;
+    width:42px; height:42px; padding:0; border:0;
+    border-radius:7px; color:#fff; cursor:pointer;
+  }
+  .acao-editar { background:#1769aa; }
+  .acao-excluir { background:#c0392b; }
+  .acao-usuario:disabled { cursor:not-allowed; }
+
+  @media (hover:hover) and (prefers-reduced-motion:no-preference) {
+    .acao-usuario { transition:transform 150ms ease,box-shadow 150ms ease; }
+    .acao-usuario:hover:not(:disabled) {
+      transform:translateY(-2px); box-shadow:0 4px 8px #102e4933;
+    }
+    .acao-usuario:active:not(:disabled) { transform:scale(.95); }
+  }
+
+  input.selecao-usuario { width:16px; height:16px; margin:0; }
+  .tabela-area th:first-child,
+  .tabela-area td:first-child { width:42px; text-align:center; }
+
+  #modal {
+    margin-top:18px; overflow:hidden; background:#fff;
+    border:1px solid #d5dfe8; border-radius:12px;
+  }
+  #modal .edicao-resumo,
+  #modal .edicao-rodape {
+    display:flex; align-items:center; gap:12px; padding:16px 20px;
+  }
+  #modal .edicao-resumo {
+    justify-content:space-between; border-bottom:1px solid #d5dfe8;
+  }
+  #modal .edicao-resumo span { color:#647789; font-size:12px; }
+  #modal .edicao-guias {
+    display:flex; padding:12px 18px 0;
+    border-bottom:1px solid #d5dfe8; background:#fafbfc;
+  }
+  #modal .edicao-guias span {
+    padding:12px 20px; border:1px solid #d5dfe8; border-bottom:0;
+    border-radius:6px 6px 0 0; box-shadow:inset 0 3px #168447;
+    background:#fff; font-size:13px; font-weight:700;
+  }
+  #modal .edicao-campos {
+    display:grid; grid-template-columns:repeat(3,minmax(0,1fr));
+    gap:20px; padding:24px 20px;
+  }
+  #modal .edicao-campos label {
+    display:grid; gap:7px; margin:0; color:#435a70;
+    font-size:13px; font-weight:400; text-transform:none;
+  }
+  #modal .edicao-campos input,
+  #modal .edicao-campos select { min-width:0; height:40px; }
+  #modal .edicao-rodape { border-top:1px solid #d5dfe8; background:#fafbfc; }
+  #modal .salvar { background:#168447; }
+  #modal .salvar:disabled { opacity:.55; cursor:not-allowed; }
+
+  @media (max-width:900px) {
+    #modal .edicao-campos { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  }
+  @media (max-width:560px) {
+    #modal .edicao-campos { grid-template-columns:1fr; }
+  }
+  
 </style>
   </head>
 
@@ -363,6 +432,26 @@ export function usuariosPage() {
           aria-label="Cadastrar usuário"
         >+</a>
 
+        <button id="editarSelecionado" class="acao-usuario acao-editar" type="button"
+                title="Editar usuário selecionado" aria-label="Editar usuário selecionado" disabled>
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none"
+               stroke="currentColor" stroke-width="2" stroke-linecap="round"
+               stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 20h9"></path>
+            <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L9 17l-4 1 1-4Z"></path>
+          </svg>
+        </button>
+
+        <button id="excluirSelecionado" class="acao-usuario acao-excluir" type="button"
+                title="Excluir usuário selecionado" aria-label="Excluir usuário selecionado" disabled>
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none"
+               stroke="currentColor" stroke-width="2" stroke-linecap="round"
+               stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 6h18M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
+            <path d="M5 6l1 14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-14M10 10v7M14 10v7"></path>
+          </svg>
+        </button>
+
         <input
           id="busca"
           class="busca"
@@ -381,12 +470,12 @@ export function usuariosPage() {
         <table>
           <thead>
             <tr>
+              <th scope="col" aria-label="Selecionar usuário"></th>
               <th>Nome</th>
               <th>Usuário</th>
               <th>E-mail</th>
               <th>Perfil</th>
               <th>Criado em</th>
-              <th>Ações</th>
             </tr>
           </thead>
 
@@ -398,72 +487,56 @@ export function usuariosPage() {
           class="vazio oculto"
         >Nenhum usuário cadastrado.</div>
       </section>
-    </main>
+          <section id="modal" hidden aria-labelledby="tituloEdicaoUsuario">
+        <header class="edicao-resumo">
+          <strong id="tituloEdicaoUsuario">Editar usuário</strong>
+          <span>Editando cadastro</span>
+        </header>
 
-    <div id="modal" class="modal-fundo">
-      <div
-        class="modal"
-        role="dialog"
-        aria-modal="true"
-      >
-        <div class="modal-cabecalho">
-          <h2>Editar usuário</h2>
-
-          <button
-            id="fechar"
-            class="fechar"
-            type="button"
-            aria-label="Fechar"
-          >×</button>
-        </div>
+        <div class="edicao-guias"><span>Geral</span></div>
 
         <form id="formEdicao">
           <input id="idUsuario" type="hidden">
 
-          <label for="nomeEdit">Nome</label>
-          <input id="nomeEdit" maxlength="120" autocomplete="name" required>
+          <div class="edicao-campos">
+            <label>
+              Nome
+              <input id="nomeEdit" maxlength="120" autocomplete="name" required>
+            </label>
 
-          <label for="usuarioEdit">Usuário</label>
-          <input id="usuarioEdit" minlength="3" required>
+            <label>
+              Usuário
+              <input id="usuarioEdit" minlength="3" required>
+            </label>
 
-          <label for="emailEdit">E-mail</label>
-          <input id="emailEdit" type="email" required>
+            <label>
+              E-mail
+              <input id="emailEdit" type="email" required>
+            </label>
 
-          <label for="perfilEdit">Perfil de acesso</label>
+            <label>
+              Perfil de acesso
+              <select id="perfilEdit">
+                <option>Colaborador</option>
+                <option>Vendedor</option>
+                <option>Gestor</option>
+                <option>Administrador</option>
+              </select>
+            </label>
 
-          <select id="perfilEdit">
-            <option>Colaborador</option>
-            <option>Vendedor</option>
-            <option>Gestor</option>
-            <option>Administrador</option>
-          </select>
-
-          <div id="campoCodigoVendedor" hidden>
-            <label for="codigoVendedorEdit">Código do vendedor (Omie)</label>
-            <input
-              id="codigoVendedorEdit"
-              type="text"
-              inputmode="numeric"
-              pattern="[0-9]+"
-            >
+            <label id="campoCodigoVendedor" hidden>
+              Código do vendedor (Omie)
+              <input id="codigoVendedorEdit" type="text" inputmode="numeric" pattern="[0-9]+">
+            </label>
           </div>
 
-          <div class="rodape-modal">
-            <button
-              id="cancelar"
-              class="cancelar"
-              type="button"
-            >Cancelar</button>
-
-            <button
-              id="salvar"
-              class="salvar"
-              type="submit"
-            >Salvar alteração</button>
-          </div>
+          <footer class="edicao-rodape">
+            <button id="salvar" class="salvar" type="submit">Salvar</button>
+            <button id="cancelar" class="cancelar" type="button">Cancelar</button>
+          </footer>
         </form>
-      </div>
-    </div>
+      </section>
+    </main>
 
     <script>
       const linhas = document.getElementById('linhas');
@@ -471,6 +544,12 @@ export function usuariosPage() {
       const busca = document.getElementById('busca');
       const mensagem = document.getElementById('mensagem');
       const modal = document.getElementById('modal');
+      const barraUsuarios = document.querySelector('.acoes');
+      const tabelaUsuarios = document.querySelector('.tabela-area');
+      const editarSelecionado = document.getElementById('editarSelecionado');
+      const excluirSelecionado = document.getElementById('excluirSelecionado');
+      let usuarioSelecionado = '';
+      let excluindo = false;
 
       let usuarios = [];
             let podeEditarCodigoVendedor = false;
@@ -537,27 +616,36 @@ export function usuariosPage() {
           )
         );
 
-        linhas.innerHTML = filtrados.map((usuario) =>
-          '<tr>' +
-            '<td>' + seguro(usuario.nome || '—') + '</td>' +
-            '<td>' + seguro(usuario.username) + '</td>' +
-            '<td>' + seguro(usuario.email) + '</td>' +
-            '<td>' + seguro(usuario.role) + '</td>' +
-            '<td>' + data(usuario.created_at) + '</td>' +
-            '<td>' +
-              '<div class="acoes-linha">' +
-                '<button class="botao editar" type="button" data-editar="' +
-                  seguro(usuario.id) +
-                '">Editar</button>' +
+        if (!filtrados.some((usuario) => String(usuario.id) === usuarioSelecionado)) {
+          usuarioSelecionado = '';
+        }
 
-                '<button class="botao excluir" type="button" data-excluir="' +
-                  seguro(usuario.id) +
-                '">Excluir</button>' +
-              '</div>' +
-            '</td>' +
-          '</tr>'
-        ).join('');
+        linhas.replaceChildren();
 
+        filtrados.forEach((usuario) => {
+          const linha = linhas.insertRow();
+          const caixa = document.createElement('input');
+          caixa.type = 'radio';
+          caixa.name = 'selecaoUsuario';
+          caixa.className = 'selecao-usuario';
+          caixa.value = String(usuario.id);
+          caixa.checked = caixa.value === usuarioSelecionado;
+          caixa.disabled = excluindo;
+          caixa.setAttribute('aria-label', 'Selecionar ' + usuario.username);
+          linha.insertCell().appendChild(caixa);
+
+          [
+            usuario.nome || '—',
+            usuario.username,
+            usuario.email,
+            usuario.role,
+            data(usuario.created_at)
+          ].forEach((valor) => {
+            linha.insertCell().textContent = valor ?? '';
+          });
+        });
+
+        atualizarAcoesUsuarios();
         vazio.classList.toggle(
           'oculto',
           filtrados.length !== 0
@@ -578,7 +666,7 @@ export function usuariosPage() {
       }
 
       function abrirEdicao(id) {
-        const usuario = usuarios.find((item) => item.id === id);
+        const usuario = usuarios.find((item) => String(item.id) === id);
 
         if (!usuario) {
           return;
@@ -593,69 +681,70 @@ export function usuariosPage() {
         codigoEdit.value = usuario.codigoVendedor || '';
         codigoEdit.defaultValue = codigoEdit.value;
 
-        modal.classList.add('visivel');
+        mensagem.textContent = '';
+        mensagem.className = 'mensagem';
+        document.getElementById('tituloEdicaoUsuario').textContent =
+          usuario.nome || usuario.username;
+
+        barraUsuarios.hidden = true;
+        tabelaUsuarios.hidden = true;
+        modal.hidden = false;
+        document.getElementById('nomeEdit').focus();
       }
 
       function fecharModal() {
-        modal.classList.remove('visivel');
+        modal.hidden = true;
+        barraUsuarios.hidden = false;
+        tabelaUsuarios.hidden = false;
+        editarSelecionado.focus();
+      }
+
+      function atualizarAcoesUsuarios() {
+        editarSelecionado.disabled = excluindo || !usuarioSelecionado;
+        excluirSelecionado.disabled = excluindo || !usuarioSelecionado;
       }
 
       busca.addEventListener('input', montarTabela);
 
-      document
-        .getElementById('fechar')
-        .addEventListener('click', fecharModal);
-
-      document
-        .getElementById('cancelar')
-        .addEventListener('click', fecharModal);
-
-      modal.addEventListener('click', (evento) => {
-        if (evento.target === modal) {
-          fecharModal();
-        }
+      document.getElementById('cancelar').addEventListener('click', () => {
+        if (document.getElementById('salvar').disabled) return;
+        mensagem.textContent = '';
+        mensagem.className = 'mensagem';
+        fecharModal();
       });
 
-      linhas.addEventListener('click', async(evento) => {
-        const editar = evento.target.closest('[data-editar]');
+      linhas.addEventListener('change', (evento) => {
+        if (!evento.target.matches('.selecao-usuario') || excluindo) return;
+        usuarioSelecionado = evento.target.value;
+        atualizarAcoesUsuarios();
+      });
 
-        if (editar) {
-          abrirEdicao(editar.dataset.editar);
-          return;
-        }
+      editarSelecionado.addEventListener('click', () => {
+        if (!editarSelecionado.disabled) abrirEdicao(usuarioSelecionado);
+      });
 
-        const excluir = evento.target.closest('[data-excluir]');
+      excluirSelecionado.addEventListener('click', async () => {
+        if (excluirSelecionado.disabled) return;
 
-        if (!excluir) {
-          return;
-        }
+        const usuario = usuarios.find((item) => String(item.id) === usuarioSelecionado);
+        if (!usuario || !confirm(
+          'Excluir o usuário "' + usuario.username + '"? Esta ação não poderá ser desfeita.'
+        )) return;
 
-        const usuario = usuarios.find(
-          (item) => item.id === excluir.dataset.excluir
-        );
-
-        if (
-          !usuario ||
-          !confirm(
-            'Excluir o usuário "' +
-            usuario.username +
-            '"? Esta ação não poderá ser desfeita.'
-          )
-        ) {
-          return;
-        }
+        excluindo = true;
+        montarTabela();
 
         try {
-          await api(
-            '/api/users/' + encodeURIComponent(usuario.id),
-            { method:'DELETE' }
-          );
-
+          await api('/api/users/' + encodeURIComponent(usuario.id), { method:'DELETE' });
+          usuarios = usuarios.filter((item) => String(item.id) !== String(usuario.id));
+          usuarioSelecionado = '';
           mostrar('Usuário excluído com sucesso.', false);
-
           await carregar();
         } catch (erro) {
           mostrar(erro.message, true);
+        } finally {
+          excluindo = false;
+          montarTabela();
         }
       });
 
@@ -699,7 +788,7 @@ export function usuariosPage() {
             mostrar(erro.message, true);
           } finally {
             botao.disabled = false;
-            botao.textContent = 'Salvar alteração';
+            botao.textContent = 'Salvar';
           }
         });
 
