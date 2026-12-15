@@ -385,6 +385,102 @@ export async function listarNotasVendaOmie(
   });
 }
 
+async function consultarPedidosAbertosOmie(env, inicio, fim, vendedor) {
+  const consulta = await usarCacheFaturamentoOmie(
+    env,
+    'pedidos-abertos-v1:' + inicio,
+    fim,
+    async () => {
+      const dataBr = data => data.split('-').reverse().join('/');
+      const pedidos = [];
+      const vistos = new Set();
+
+      for (const etapa of ['50', '20']) {
+        let paginas = 1;
+
+        for (let pagina = 1; pagina <= paginas; pagina++) {
+          const resposta = await fetch(
+            'https://app.omie.com.br/api/v1/produtos/pedido/',
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                call: 'ListarPedidos',
+                app_key: env.OMIE_APP_KEY,
+                app_secret: env.OMIE_APP_SECRET,
+                param: [{
+                  pagina,
+                  registros_por_pagina: 100,
+                  apenas_importado_api: 'N',
+                  etapa,
+                  data_previsao_de: dataBr(inicio),
+                  data_previsao_ate: dataBr(fim)
+                }]
+              })
+            }
+          );
+
+          const dados = await resposta.json().catch(() => null);
+          const lista = dados?.pedido_venda_produto;
+          const totalPaginas = Number(dados?.total_de_paginas);
+
+          if (
+            !resposta.ok || dados?.faultcode || !Array.isArray(lista) ||
+            !Number.isInteger(totalPaginas) || totalPaginas < 0 ||
+            (pagina > 1 && totalPaginas !== paginas) ||
+            (lista.length && (totalPaginas < pagina || Number(dados.pagina) !== pagina))
+          ) {
+            return { error: 'Não foi possível conferir os pedidos no Omie.', status: 502 };
+          }
+
+          if (pagina === 1) paginas = totalPaginas;
+
+          for (const pedido of lista) {
+            const info = pedido.infoCadastro;
+            const cabecalho = pedido.cabecalho;
+            const id = String(cabecalho?.codigo_pedido || '');
+
+            if (info?.cancelado === 'S' || info?.dCan ||
+                info?.faturado === 'S' || info?.dFat) continue;
+
+            const valor = pedido.total_pedido?.valor_total_pedido;
+
+            if (
+              info?.cancelado !== 'N' || info?.faturado !== 'N' ||
+              !id || vistos.has(id) || String(cabecalho.etapa) !== etapa ||
+              !Number.isFinite(valor) || valor < 0
+            ) {
+              return { error: 'O Omie retornou um pedido que não pôde ser conferido.', status: 502 };
+            }
+
+            vistos.add(id);
+            pedidos.push([
+              etapa,
+              String(pedido.informacoes_adicionais?.codVend || ''),
+              Math.round(valor * 100)
+            ]);
+          }
+        }
+      }
+
+      return { notas: pedidos };
+    }
+  );
+
+  if (consulta.error) return consulta;
+
+  let aFaturar = 0;
+  let emSeparacao = 0;
+
+  for (const [etapa, codigoVendedor, centavos] of consulta.notas) {
+    if (vendedor && codigoVendedor !== vendedor) continue;
+    if (etapa === '50') aFaturar += centavos;
+    if (etapa === '20') emSeparacao += centavos;
+  }
+
+  return { aFaturar: aFaturar / 100, emSeparacao: emSeparacao / 100 };
+}
+
 export async function testarFaturamentoVendasOmie(
   request,
   env,
@@ -420,6 +516,13 @@ export async function testarFaturamentoVendasOmie(
 
   if (codigoSelecionado && !codigoOmieSelecionado) {
     return { error: 'Vendedor não cadastrado no portal.', status: 400 };
+  }
+
+  if (
+    new URL(request.url).pathname === '/api/vendas/monitoramento' &&
+    parametros.get('parte') === 'pedidos-abertos'
+  ) {
+    return consultarPedidosAbertosOmie(env, inicio, fim, codigoOmieSelecionado);
   }
 
   const consulta = await listarNotasVendaOmie(env, inicio, fim);
