@@ -1,4 +1,7 @@
-import { listarProdutosHabilitadosPainel } from './produtos-painel-service.js';
+import {
+  listarCadastroProdutos,
+  listarProdutosHabilitadosPainel
+} from './produtos-painel-service.js';
 
 const LIMITE = 999999999.99;
 
@@ -138,7 +141,7 @@ export async function carregarCadastroMetasPainel(env) {
   const [vendedoresCadastrados, produtos, metas, empresa, caixas] =
     await Promise.all([
       listarVendedoresCadastrados(env),
-      listarProdutosHabilitadosPainel(env),
+      listarCadastroProdutos(env).then(cadastro => cadastro.produtos),
 
       env.DB.prepare(`
         SELECT codigo_vendedor AS codigoVendedor, meta
@@ -202,7 +205,135 @@ function valorValido(valor) {
   );
 }
 
+async function salvarEdicaoMetasSelecionadas(env, edicao, usuario) {
+  const invalido = error => ({ error, status: 400 });
+  const financeiras = edicao?.financeiras;
+  const caixas = edicao?.caixas;
+
+  if (!Array.isArray(financeiras) || !Array.isArray(caixas) ||
+      financeiras.length + caixas.length === 0) {
+    return invalido('Nenhuma meta alterada.');
+  }
+
+  const vendedores = new Map(
+    (await listarVendedoresCadastrados(env)).map(item => [
+      item.codigoVendedor, item
+    ])
+  );
+
+  const produtos = caixas.length
+    ? new Set((await listarCadastroProdutos(env)).produtos.map(item => String(item.codigoProduto)))
+    : new Set();
+
+  const vistosFinanceiros = new Set();
+  const vistosCaixas = new Set();
+  const vendedoresFinanceiros = [];
+  const metasCaixas = [];
+  let metaEmpresa = null;
+
+  for (const item of financeiras) {
+    if (!item || !Object.hasOwn(item, 'codigoVendedor') || !valorValido(item.meta)) {
+      return invalido('Informe uma meta financeira válida.');
+    }
+
+    const codigo = item.codigoVendedor === null ? '' : String(item.codigoVendedor);
+    const chave = item.codigoVendedor === null ? 'empresa' : codigo;
+    const vendedor = vendedores.get(codigo);
+
+    if (vistosFinanceiros.has(chave) ||
+        (item.codigoVendedor !== null && !vendedor)) {
+      return invalido('A edição contém uma meta repetida ou um vendedor não cadastrado.');
+    }
+
+    vistosFinanceiros.add(chave);
+
+    if (item.codigoVendedor === null) {
+      metaEmpresa = item.meta;
+    } else {
+      vendedoresFinanceiros.push({
+        codigo,
+        nome: vendedor.nome || vendedor.usuario,
+        meta: item.meta
+      });
+    }
+  }
+
+  for (const item of caixas) {
+    const vendedor = String(item?.codigoVendedor ?? '');
+    const produto = String(item?.codigoProduto ?? '');
+    const chave = vendedor + ':' + produto;
+
+    if (!vendedores.has(vendedor) || !produtos.has(produto) ||
+        vistosCaixas.has(chave) || !valorValido(item?.metaCaixas)) {
+      return invalido('Confira o vendedor, o produto e a meta em caixas.');
+    }
+
+    vistosCaixas.add(chave);
+    metasCaixas.push({ vendedor, produto, meta: item.metaCaixas });
+  }
+
+  await garantirMetasPainel(env);
+  const agora = new Date().toISOString();
+  const comandos = [];
+
+  if (metaEmpresa !== null) {
+    comandos.push(env.DB.prepare(`
+      INSERT INTO vendas_meta_empresa (id, meta, atualizado_em)
+      VALUES (1, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        meta = excluded.meta,
+        atualizado_em = excluded.atualizado_em
+    `).bind(metaEmpresa, agora));
+  }
+
+  if (vendedoresFinanceiros.length) {
+    comandos.push(env.DB.prepare(`
+      INSERT INTO vendas_metas_vendedores
+        (codigo_vendedor, vendedor, meta, atualizado_em)
+      SELECT json_extract(value, '$.codigo'), json_extract(value, '$.nome'),
+             json_extract(value, '$.meta'), ?
+      FROM json_each(?)
+      WHERE 1
+      ON CONFLICT(codigo_vendedor) DO UPDATE SET
+        meta = excluded.meta,
+        atualizado_em = excluded.atualizado_em
+    `).bind(agora, JSON.stringify(vendedoresFinanceiros)));
+  }
+
+  if (metasCaixas.length) {
+    comandos.push(env.DB.prepare(`
+      INSERT INTO vendas_metas_caixas
+        (codigo_vendedor, codigo_produto, meta_caixas, atualizado_em, atualizado_por)
+      SELECT json_extract(value, '$.vendedor'), json_extract(value, '$.produto'),
+             json_extract(value, '$.meta'), ?, ?
+      FROM json_each(?)
+      WHERE 1
+      ON CONFLICT(codigo_vendedor, codigo_produto) DO UPDATE SET
+        meta_caixas = excluded.meta_caixas,
+        atualizado_em = excluded.atualizado_em,
+        atualizado_por = excluded.atualizado_por
+    `).bind(agora, usuario, JSON.stringify(metasCaixas)));
+  }
+
+  comandos.push(env.DB.prepare(`
+    INSERT INTO audit_log (id, created_at, username, action, detail)
+    VALUES (?, ?, ?, ?, ?)
+  `).bind(
+    crypto.randomUUID(),
+    agora,
+    usuario,
+    'METAS_VENDAS_ATUALIZADAS',
+    JSON.stringify({ financeiras, caixas })
+  ));
+
+  await env.DB.batch(comandos);
+  return { ok: true };
+}
+
 export async function salvarMetasPainel(env, dados, usuario) {
+  if (dados && Object.hasOwn(dados, 'edicaoMetas')) {
+    return salvarEdicaoMetasSelecionadas(env, dados.edicaoMetas, usuario);
+  }
   if (
     !dados ||
     typeof dados !== 'object' ||
