@@ -448,218 +448,85 @@ export async function listarNotasVendaOmie(
 async function consultarPedidosAbertosOmie(env, inicio, fim, vendedor) {
   const consulta = await usarCacheFaturamentoOmie(
     env,
-    'caixas-devolvidas-itens-v3:' + inicio,
+    'pedidos-abertos-v1:' + inicio,
     fim,
     async () => {
-      const agora = Date.now();
-      const limite = agora - 24 * 60 * 60 * 1000;
-      const resultado = new Map();
-      const novas = new Map();
+      const dataBr = data => data.split('-').reverse().join('/');
+      const pedidos = [];
+      const vistos = new Set();
 
-      function assinatura(nota) {
-        return JSON.stringify([
-          nota.id,
-          nota.valorCentavos,
-          nota.itens.map(item => [
-            item.idItem, item.codigoProduto, item.quantidade,
-            item.unidade, item.valorCentavos
-          ])
-        ]);
-      }
+      for (const etapa of ['50', '20']) {
+        let paginas = 1;
 
-      await env.DB.prepare(`
-        CREATE TABLE IF NOT EXISTS devolucoes_itens_cache_nf (
-          chave TEXT PRIMARY KEY,
-          assinatura TEXT NOT NULL,
-          itens TEXT NOT NULL,
-          salvo_em INTEGER NOT NULL
-        )
-      `).run();
+        for (let pagina = 1; pagina <= paginas; pagina++) {
+          const resposta = await fetch(
+            'https://app.omie.com.br/api/v1/produtos/pedido/',
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                call: 'ListarPedidos',
+                app_key: env.OMIE_APP_KEY,
+                app_secret: env.OMIE_APP_SECRET,
+                param: [{
+                  pagina,
+                  registros_por_pagina: 100,
+                  apenas_importado_api: 'N',
+                  etapa,
+                  data_previsao_de: dataBr(inicio),
+                  data_previsao_ate: dataBr(fim)
+                }]
+              })
+            }
+          );
 
-      const salvas = await env.DB.prepare(`
-        SELECT chave, assinatura, itens
-        FROM devolucoes_itens_cache_nf
-        WHERE salvo_em >= ?
-          AND chave IN (SELECT value FROM json_each(?))
-      `).bind(limite, JSON.stringify([...porChave.keys()])).all();
+          const dados = await resposta.json().catch(() => null);
+          const lista = dados?.pedido_venda_produto;
+          const totalPaginas = Number(dados?.total_de_paginas);
 
-      for (const linha of salvas.results || []) {
-        const nota = porChave.get(linha.chave);
-        if (!nota || linha.assinatura !== assinatura(nota)) continue;
-
-        try {
-          const itens = JSON.parse(linha.itens);
-          if (Array.isArray(itens) && itens.length) resultado.set(linha.chave, itens);
-        } catch {
-          // Se o conteúdo salvo não puder ser lido, consulta a nota novamente.
-        }
-      }
-
-      const faltam = new Set(
-        [...porChave.keys()].filter(chave => !resultado.has(chave))
-      );
-
-      if (!faltam.size) return { notas: [...resultado.values()].flat() };
-
-      async function consultarOmie(call, param) {
-        const resposta = await fetch(
-          'https://app.omie.com.br/api/v1/produtos/recebimentonfe/',
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              call,
-              app_key: env.OMIE_APP_KEY,
-              app_secret: env.OMIE_APP_SECRET,
-              param: [param]
-            })
-          }
-        );
-
-        const dados = await resposta.json().catch(() => null);
-        if (!resposta.ok || !dados || dados.faultcode) {
-          throw new Error('Não foi possível consultar os recebimentos no Omie.');
-        }
-        return dados;
-      }
-
-      function guardarRecebimento(recebimento) {
-        const chave = String(
-          recebimento.cabec?.cChaveNFe || recebimento.cabec?.cChaveNfe || ''
-        );
-
-        if (novas.has(chave)) {
-          throw new Error('O Omie repetiu um recebimento de devolução.');
-        }
-        if (!faltam.has(chave)) return;
-
-        const nota = porChave.get(chave);
-        const itensRecebidos = recebimento.itensRecebimento;
-
-        if (
-          recebimento.infoCadastro?.cCancelada === 'S' ||
-          Math.round(Number(recebimento.cabec?.nValorNFe) * 100) !== nota.valorCentavos ||
-          !Array.isArray(itensRecebidos) || !itensRecebidos.length
-        ) {
-          throw new Error('Um recebimento não confere com a NF-e de devolução.');
-        }
-
-        const itens = itensRecebidos.map(item => {
-          const original = item.itensCabec;
-          const quantidade = original?.nQtdeNFe;
-          const unidade = String(original?.cUnidadeNfe || '').trim().toUpperCase();
-
-          if (!Number.isFinite(quantidade) || quantidade < 0 || !unidade) {
-            throw new Error('Uma devolução veio sem quantidade ou unidade original.');
+          if (
+            !resposta.ok || dados?.faultcode || !Array.isArray(lista) ||
+            !Number.isInteger(totalPaginas) || totalPaginas < 0 ||
+            (pagina > 1 && totalPaginas !== paginas) ||
+            (lista.length && (totalPaginas < pagina || Number(dados.pagina) !== pagina))
+          ) {
+            return { error: 'Não foi possível conferir os pedidos no Omie.', status: 502 };
           }
 
-          return {
-            chaveItem: nota.id + ':' + String(original.nIdItem || ''),
-            idOmie: String(original.nIdProduto || ''),
-            quantidade,
-            unidade
-          };
-        });
+          if (pagina === 1) paginas = totalPaginas;
 
-        novas.set(chave, itens);
-        faltam.delete(chave);
-      }
+          for (const pedido of lista) {
+            const info = pedido.infoCadastro;
+            const cabecalho = pedido.cabecalho;
+            const id = String(cabecalho?.codigo_pedido || '');
 
-      try {
-        if (faltam.size <= 3) {
-          for (const chave of [...faltam]) {
-            guardarRecebimento(
-              await consultarOmie('ConsultarRecebimento', { cChaveNfe: chave })
-            );
-          }
-        } else {
-          const datas = [...faltam].map(chave =>
-            porChave.get(chave).dataEmissao.split('/').reverse().join('-')
-          ).sort();
+            if (info?.cancelado === 'S' || info?.dCan ||
+                info?.faturado === 'S' || info?.dFat) continue;
 
-          const br = data => data.split('-').reverse().join('/');
-          let paginas = 1;
-
-          for (let pagina = 1; pagina <= paginas && faltam.size; pagina++) {
-            const dados = await consultarOmie('ListarRecebimentos', {
-              nPagina: pagina,
-              nRegistrosPorPagina: 100,
-              dtEmissaoDe: br(datas[0]),
-              dtEmissaoAte: br(datas[datas.length - 1]),
-              cExibirDetalhes: 'S'
-            });
+            const valor = pedido.total_pedido?.valor_total_pedido;
 
             if (
-              !Array.isArray(dados.recebimentos) ||
-              dados.nPagina !== pagina ||
-              !Number.isSafeInteger(dados.nTotalPaginas) ||
-              dados.nTotalPaginas < 1 || dados.nTotalPaginas > 30 ||
-              (pagina > 1 && dados.nTotalPaginas !== paginas)
+              info?.cancelado !== 'N' || info?.faturado !== 'N' ||
+              !id || vistos.has(id) || String(cabecalho.etapa) !== etapa ||
+              !Number.isFinite(valor) || valor < 0
             ) {
-              throw new Error('A listagem de recebimentos do Omie não pôde ser conferida.');
+              return { error: 'O Omie retornou um pedido que não pôde ser conferido.', status: 502 };
             }
 
-            paginas = dados.nTotalPaginas;
-            for (const recebimento of dados.recebimentos) {
-              guardarRecebimento(recebimento);
-            }
+            vistos.add(id);
+            pedidos.push([
+              etapa,
+              String(pedido.informacoes_adicionais?.codVend || ''),
+              Math.round(valor * 100)
+            ]);
           }
         }
-
-        if (faltam.size) {
-          throw new Error('Faltam recebimentos para apurar todas as devoluções.');
-        }
-
-        const cadastro = await listarCadastroProdutos(env);
-        const codigos = new Map(cadastro.produtos.map(produto => [
-          String(produto.codigoProdutoOmie), String(produto.codigoProduto)
-        ]));
-
-        const gravar = [];
-        for (const [chave, itens] of novas) {
-          const completos = itens.map(item => ({
-            ...item,
-            codigo: codigos.get(item.idOmie) || ''
-          }));
-
-          resultado.set(chave, completos);
-          gravar.push({
-            chave,
-            assinatura: assinatura(porChave.get(chave)),
-            itens: completos
-          });
-        }
-
-        for (let i = 0; i < gravar.length; i += 20) {
-          await env.DB.prepare(`
-            INSERT INTO devolucoes_itens_cache_nf (chave, assinatura, itens, salvo_em)
-            SELECT
-              json_extract(value, '$.chave'),
-              json_extract(value, '$.assinatura'),
-              json_extract(value, '$.itens'),
-              ?
-            FROM json_each(?)
-            WHERE 1
-            ON CONFLICT(chave) DO UPDATE SET
-              assinatura = excluded.assinatura,
-              itens = excluded.itens,
-              salvo_em = excluded.salvo_em
-          `).bind(agora, JSON.stringify(gravar.slice(i, i + 20))).run();
-        }
-
-        await env.DB.prepare(`
-          DELETE FROM devolucoes_itens_cache_nf WHERE salvo_em < ?
-        `).bind(limite).run();
-
-        return { notas: [...resultado.values()].flat() };
-      } catch (erro) {
-        return {
-          error: erro.message || 'Não foi possível conferir os itens devolvidos.',
-          status: 502
-        };
       }
+
+      return { notas: pedidos };
     }
   );
+
   if (consulta.error) return consulta;
 
   let aFaturar = 0;
