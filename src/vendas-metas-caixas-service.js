@@ -109,7 +109,8 @@ export async function listarVendedoresCadastrados(env) {
   const resultado = await env.DB.prepare(`
     SELECT
       uv.codigo_vendedor AS codigoVendedor,
-      u.username AS usuario
+      u.username AS usuario,
+      u.nome AS nome
     FROM usuarios_vendedores uv
     INNER JOIN users u
       ON u.id = uv.user_id
@@ -122,7 +123,8 @@ export async function listarVendedoresCadastrados(env) {
         codigoVendedor: String(
           vendedor.codigoVendedor || ''
         ).trim(),
-        usuario: String(vendedor.usuario || '').trim()
+        usuario: String(vendedor.usuario || '').trim(),
+        nome: String(vendedor.nome || '').trim()
       };
     })
     .filter(function(vendedor) {
@@ -133,137 +135,64 @@ export async function listarVendedoresCadastrados(env) {
 export async function carregarCadastroMetasPainel(env) {
   await garantirMetasPainel(env);
 
-  const vendedoresCadastrados =
-    await listarVendedoresCadastrados(env);
+  const [vendedoresCadastrados, produtos, metas, empresa, caixas] =
+    await Promise.all([
+      listarVendedoresCadastrados(env),
+      listarProdutosHabilitadosPainel(env),
 
-  const codigosVendedores = vendedoresCadastrados
-    .map(function(vendedor) {
-      return vendedor.codigoVendedor;
-    });
+      env.DB.prepare(`
+        SELECT codigo_vendedor AS codigoVendedor, meta
+        FROM vendas_metas_vendedores
+      `).all(),
 
-  const codigosCadastrados = new Set(codigosVendedores);
+      env.DB.prepare(`
+        SELECT meta
+        FROM vendas_meta_empresa
+        WHERE id = 1
+      `).first(),
 
-  const filtroVendedores = codigosVendedores.length
-    ? 'WHERE CODVEND IN (' +
-      codigosVendedores.map(Number).join(',') +
-      ')'
-    : 'WHERE 1 = 0';
+      listarMetasCaixas(env)
+    ]);
 
-  const token = await autenticar(env);
-
-  const [
-    linhasVendedores,
-    produtos,
-    metas,
-    empresa,
-    caixas
-  ] = await Promise.all([
-    consultar(
-      token,
-      `
-        SELECT
-          CODVEND,
-          NVL(APELIDO, 'SEM VENDEDOR')
-        FROM TGFVEN
-        ${filtroVendedores}
-        ORDER BY APELIDO
-      `
-    ),
-
-    listarProdutosHabilitadosPainel(env),
-
-    env.DB.prepare(`
-      SELECT
-        codigo_vendedor AS codigoVendedor,
-        vendedor,
-        meta
-      FROM vendas_metas_vendedores
-    `).all(),
-
-    env.DB.prepare(`
-      SELECT meta
-      FROM vendas_meta_empresa
-      WHERE id = 1
-    `).first(),
-
-    listarMetasCaixas(env)
-  ]);
+  const metasPorCodigo = new Map(
+    (metas.results || []).map(meta => [
+      String(meta.codigoVendedor),
+      Number(meta.meta) || 0
+    ])
+  );
 
   const vendedores = new Map();
 
-  vendedoresCadastrados.forEach(function(vendedorCadastrado) {
-    vendedores.set(vendedorCadastrado.codigoVendedor, {
-      codigoVendedor: vendedorCadastrado.codigoVendedor,
-      vendedor: (
-        vendedorCadastrado.usuario || 'SEM VENDEDOR'
-      ).toUpperCase(),
-      meta: 0
+  for (const cadastrado of vendedoresCadastrados) {
+    const codigo = cadastrado.codigoVendedor;
+
+    vendedores.set(codigo, {
+      codigoVendedor: codigo,
+      vendedor: cadastrado.nome ||
+        (cadastrado.usuario || 'SEM VENDEDOR').toUpperCase(),
+      meta: metasPorCodigo.get(codigo) ?? 0
     });
-  });
-
-  linhasVendedores.forEach(function(linha) {
-    const codigoVendedor = String(linha[0] || '').trim();
-    const vendedorCadastrado = vendedores.get(codigoVendedor);
-
-    if (!vendedorCadastrado) {
-      return;
-    }
-
-    vendedores.set(codigoVendedor, {
-      ...vendedorCadastrado,
-      vendedor: String(
-        linha[1] || vendedorCadastrado.vendedor
-      ).trim()
-    });
-  });
-
-  (metas.results || []).forEach(function(meta) {
-    const codigoVendedor = String(meta.codigoVendedor || '');
-
-    if (!codigosCadastrados.has(codigoVendedor)) {
-      return;
-    }
-
-    const vendedorCadastrado = vendedores.get(codigoVendedor);
-
-    vendedores.set(codigoVendedor, {
-      codigoVendedor,
-      vendedor:
-        vendedorCadastrado?.vendedor ||
-        String(meta.vendedor || 'SEM VENDEDOR').trim(),
-      meta: Number(meta.meta) || 0
-    });
-  });
+  }
 
   return {
     metaEmpresa: Number(empresa?.meta) || 0,
 
-    vendedores: Array.from(vendedores.values()).sort(
-      function(a, b) {
-        return a.vendedor.localeCompare(
-          b.vendedor,
-          'pt-BR'
-        );
-      }
+    vendedores: Array.from(vendedores.values()).sort((a, b) =>
+      a.vendedor.localeCompare(b.vendedor, 'pt-BR')
     ),
 
-    produtos: produtos.map(function(produto) {
-      return {
-        codigoProduto: String(produto.codigoProduto),
-        produto: produto.produto,
-        grupo: produto.grupo,
-        pacotesPorCaixa: produto.pacotesPorCaixa
-      };
-    }),
+    produtos: produtos.map(produto => ({
+      codigoProduto: String(produto.codigoProduto),
+      produto: produto.produto,
+      grupo: produto.grupo,
+      pacotesPorCaixa: produto.pacotesPorCaixa
+    })),
 
-    metasCaixas: caixas.filter(function(meta) {
-      return codigosCadastrados.has(
-        String(meta.codigoVendedor)
-      );
-    })
+    metasCaixas: caixas.filter(meta =>
+      vendedores.has(String(meta.codigoVendedor))
+    )
   };
 }
-
 function valorValido(valor) {
   return (
     typeof valor === 'number' &&
