@@ -313,7 +313,40 @@ export function metasVendasPage({ podeEditar = false } = {}) {
     }
 
     .selecao-meta { width: 42px; text-align: center; }
-    .selecao-meta input { width: 13px; height: 13px; margin: 0; }
+    .selecao-meta input {
+      width: 13px;
+      height: 13px;
+      min-height: 0;
+      padding: 0;
+      margin: 0;
+      vertical-align: middle;
+    }
+
+    table[aria-label="Metas financeiras"] {
+      table-layout: fixed;
+    }
+
+    table[aria-label="Metas financeiras"] th,
+    table[aria-label="Metas financeiras"] td {
+      padding: 10px 9px;
+      vertical-align: middle;
+      border-bottom-color: #dce5ed;
+    }
+
+    table[aria-label="Metas financeiras"] thead tr { height: 42px; }
+    table[aria-label="Metas financeiras"] tbody tr { height: 40px; }
+
+    table[aria-label="Metas financeiras"] th:nth-child(2) { width: 100px; }
+    table[aria-label="Metas financeiras"] th:last-child { width: 190px; }
+
+    table[aria-label="Metas financeiras"] td {
+      overflow-wrap: anywhere;
+    }
+
+    @media (max-width: 650px) {
+      table[aria-label="Metas financeiras"] th:nth-child(2) { width: 65px; }
+      table[aria-label="Metas financeiras"] th:last-child { width: 125px; }
+    }
     
   </style>
 </head>
