@@ -436,6 +436,36 @@ export function metasVendasPage({ podeEditar = false } = {}) {
     @media (max-width: 560px) {
       #camposEditarMetas { grid-template-columns: 1fr; }
     }
+
+        .edicao-metas-guias { gap: 4px; }
+
+    .edicao-metas-guias button {
+      padding: 12px 20px;
+      border: 1px solid #d5dfe8;
+      border-bottom: 0;
+      border-radius: 6px 6px 0 0;
+      background: #edf1f5;
+      color: #435a70;
+      font-size: 13px;
+      font-weight: 400;
+    }
+
+    .edicao-metas-guias button[aria-pressed="true"] {
+      background: #fff;
+      color: #102e49;
+      box-shadow: inset 0 3px #168447;
+      font-weight: 700;
+    }
+
+    #abaMetaCaixas[hidden],
+    #camposEditarMetas[hidden],
+    #camposEditarCaixas[hidden] { display: none !important; }
+
+    #camposEditarCaixas { padding: 20px; }
+    #camposEditarCaixas section + section { margin-top: 20px; }
+    #camposEditarCaixas h3 { margin: 0 0 10px; font-size: 14px; }
+    #camposEditarCaixas table { min-width: 360px; }
+    #camposEditarCaixas input { width: 110px; }
     
   </style>
 </head>
@@ -500,10 +530,14 @@ export function metasVendasPage({ podeEditar = false } = {}) {
       <span>Editando cadastro</span>
     </header>
 
-    <div class="edicao-metas-guias"><span>Geral</span></div>
+    <div class="edicao-metas-guias" aria-label="Seções da edição">
+      <button id="abaMetaGeral" type="button" aria-pressed="true">Geral</button>
+      <button id="abaMetaCaixas" type="button" aria-pressed="false" hidden>Caixas</button>
+    </div>
 
-    <form id="formEditarMetas">
+    <form id="formEditarMetas" novalidate>
       <div id="camposEditarMetas"></div>
+      <div id="camposEditarCaixas" hidden></div>
 
       <footer class="edicao-metas-rodape">
         <button id="salvarEdicaoMetas" type="submit">Salvar</button>
@@ -568,6 +602,77 @@ export function metasVendasPage({ podeEditar = false } = {}) {
   const barraMetas = document.querySelector('.barra-metas');
   const listaMetas = document.getElementById('listaMetas');
   const camposEdicao = document.getElementById('camposEditarMetas');
+  const painelCaixas = document.getElementById('camposEditarCaixas');
+  const abaGeral = document.getElementById('abaMetaGeral');
+  const abaCaixas = document.getElementById('abaMetaCaixas');
+  const metasCaixasSalvas = new Map();
+  let produtosParaMetas = [];
+  let camposCaixasAbertos = [];
+
+  function chaveMetaCaixas(vendedor, produto) {
+    return vendedor + ':' + produto;
+  }
+
+  function abrirAbaMeta(mostrarCaixas) {
+    camposEdicao.hidden = mostrarCaixas;
+    painelCaixas.hidden = !mostrarCaixas;
+    abaGeral.setAttribute('aria-pressed', String(!mostrarCaixas));
+    abaCaixas.setAttribute('aria-pressed', String(mostrarCaixas));
+  }
+
+  abaGeral.addEventListener('click', () => abrirAbaMeta(false));
+  abaCaixas.addEventListener('click', () => abrirAbaMeta(true));
+
+  function montarCamposCaixas() {
+    painelCaixas.replaceChildren();
+    camposCaixasAbertos = [];
+
+    const vendedores = camposAbertos.filter(campo => campo.codigo !== '—');
+    abaCaixas.hidden = vendedores.length === 0;
+    abrirAbaMeta(false);
+
+    vendedores.forEach(function (vendedor) {
+      const secao = document.createElement('section');
+      const titulo = document.createElement('h3');
+      titulo.textContent = vendedor.codigo + ' — ' + vendedor.nome;
+
+      const area = document.createElement('div');
+      area.className = 'tabela-area';
+      const tabela = document.createElement('table');
+      tabela.innerHTML =
+        '<thead><tr><th>Código</th><th>Produto</th><th>Meta em caixas</th></tr></thead>';
+
+      const corpo = tabela.createTBody();
+
+      produtosParaMetas.forEach(function (produto) {
+        const codigoProduto = String(produto.codigoProduto);
+        const chave = chaveMetaCaixas(vendedor.codigo, codigoProduto);
+        const original = metasCaixasSalvas.get(chave) ?? 0;
+        const linha = corpo.insertRow();
+        const input = document.createElement('input');
+
+        linha.insertCell().textContent = codigoProduto;
+        linha.insertCell().textContent = produto.produto;
+        linha.insertCell().appendChild(input);
+
+        input.type = 'number';
+        input.min = '0';
+        input.max = '999999999.99';
+        input.step = '0.01';
+        input.required = true;
+        input.value = String(original);
+        input.setAttribute('aria-label', 'Meta em caixas de ' + produto.produto);
+
+        camposCaixasAbertos.push({
+          chave, codigoVendedor: vendedor.codigo, codigoProduto, original, input
+        });
+      });
+
+      area.appendChild(tabela);
+      secao.append(titulo, area);
+      painelCaixas.appendChild(secao);
+    });
+  }
   const salvarEdicao = document.getElementById('salvarEdicaoMetas');
   const cancelarEdicao = document.getElementById('cancelarEdicaoMetas');
   let podeEditarMetas = false;
@@ -619,6 +724,7 @@ export function metasVendasPage({ podeEditar = false } = {}) {
         ? (primeiro.codigo === '—' ? '' : primeiro.codigo + ' — ') + primeiro.nome
         : 'Editar metas selecionadas';
 
+    montarCamposCaixas();
     barraMetas.hidden = true;
     listaMetas.hidden = true;
     painelEdicao.hidden = false;
@@ -631,35 +737,54 @@ export function metasVendasPage({ podeEditar = false } = {}) {
     fecharEdicaoMetas();
   });
 
-  document.getElementById('formEditarMetas').addEventListener('submit', async function (evento) {
+    document.getElementById('formEditarMetas').addEventListener('submit', async function (evento) {
     evento.preventDefault();
     if (salvandoMetas || !podeEditarMetas) return;
+
+    for (const campos of [camposAbertos, camposCaixasAbertos]) {
+      const invalido = campos.find(campo => !campo.input.checkValidity());
+      if (invalido) {
+        abrirAbaMeta(campos === camposCaixasAbertos);
+        invalido.input.reportValidity();
+        return;
+      }
+    }
 
     const alteradas = camposAbertos.filter(campo =>
       campo.input.valueAsNumber !== Number(campo.linha.dataset.meta)
     );
+    const caixasAlteradas = camposCaixasAbertos.filter(campo =>
+      campo.input.valueAsNumber !== campo.original
+    );
 
-    if (!alteradas.length) {
+    if (!alteradas.length && !caixasAlteradas.length) {
       fecharEdicaoMetas();
       return;
     }
 
-    const metasFinanceiras = alteradas.map(campo => ({
+    const financeiras = alteradas.map(campo => ({
       codigoVendedor: campo.codigo === '—' ? null : campo.codigo,
       meta: campo.input.valueAsNumber
     }));
 
+    const caixas = caixasAlteradas.map(campo => ({
+      codigoVendedor: campo.codigoVendedor,
+      codigoProduto: campo.codigoProduto,
+      metaCaixas: campo.input.valueAsNumber
+    }));
+
+    const camposEmEdicao = camposAbertos.concat(camposCaixasAbertos);
     salvandoMetas = true;
     salvarEdicao.disabled = true;
     cancelarEdicao.disabled = true;
-    camposAbertos.forEach(campo => { campo.input.disabled = true; });
+    camposEmEdicao.forEach(campo => { campo.input.disabled = true; });
     estado.hidden = true;
 
     try {
       const resposta = await fetch('/api/vendas/metas-painel', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ metasFinanceiras })
+        body: JSON.stringify({ edicaoMetas: { financeiras, caixas } })
       });
 
       const dados = await resposta.json();
@@ -668,9 +793,13 @@ export function metasVendasPage({ podeEditar = false } = {}) {
       }
 
       alteradas.forEach(function (campo, indice) {
-        const meta = metasFinanceiras[indice].meta;
+        const meta = financeiras[indice].meta;
         campo.linha.dataset.meta = String(meta);
         campo.linha.cells[3].textContent = moeda.format(meta);
+      });
+
+      caixasAlteradas.forEach(function (campo, indice) {
+        metasCaixasSalvas.set(campo.chave, caixas[indice].metaCaixas);
       });
 
       fecharEdicaoMetas();
@@ -681,7 +810,7 @@ export function metasVendasPage({ podeEditar = false } = {}) {
       salvandoMetas = false;
       salvarEdicao.disabled = false;
       cancelarEdicao.disabled = false;
-      camposAbertos.forEach(campo => { campo.input.disabled = false; });
+      camposEmEdicao.forEach(campo => { campo.input.disabled = false; });
     }
   });
 
@@ -741,6 +870,16 @@ export function metasVendasPage({ podeEditar = false } = {}) {
       if (!resposta.ok) {
         throw new Error(dados.error || 'Não foi possível carregar as metas.');
       }
+
+      produtosParaMetas = Array.isArray(dados.produtos) ? dados.produtos : [];
+      metasCaixasSalvas.clear();
+
+      (dados.metasCaixas || []).forEach(function (item) {
+        metasCaixasSalvas.set(
+          chaveMetaCaixas(item.codigoVendedor, item.codigoProduto),
+          Number(item.metaCaixas)
+        );
+      });
 
       podeEditarMetas = dados.podeEditar === true;
       adicionarLinha('—', 'Meta total da empresa', dados.metaEmpresa);
