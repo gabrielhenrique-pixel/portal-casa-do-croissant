@@ -214,6 +214,73 @@ export async function salvarMetasPainel(env, dados, usuario) {
     };
   }
 
+  if (Object.hasOwn(dados, 'metasFinanceiras')) {
+    const metas = dados.metasFinanceiras;
+    const invalido = error => ({ error, status: 400 });
+
+    if (!Array.isArray(metas) || !metas.length || metas.length > 100) {
+      return invalido('Selecione de 1 a 100 metas para salvar.');
+    }
+
+    const vendedores = new Map(
+      (await listarVendedoresCadastrados(env)).map(v => [v.codigoVendedor, v])
+    );
+    const vistos = new Set();
+    const comandos = [];
+    const agora = new Date().toISOString();
+
+    await garantirMetasPainel(env);
+
+    for (const item of metas) {
+      if (!item || !Object.hasOwn(item, 'codigoVendedor') || !valorValido(item.meta)) {
+        return invalido('Informe uma meta financeira válida.');
+      }
+
+      const empresa = item.codigoVendedor === null;
+      const codigo = empresa ? 'empresa' : String(item.codigoVendedor);
+      const vendedor = vendedores.get(codigo);
+
+      if (vistos.has(codigo) || (!empresa && !vendedor)) {
+        return invalido('A seleção contém uma meta repetida ou um vendedor não cadastrado.');
+      }
+
+      vistos.add(codigo);
+
+      if (empresa) {
+        comandos.push(env.DB.prepare(`
+          INSERT INTO vendas_meta_empresa (id, meta, atualizado_em)
+          VALUES (1, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            meta = excluded.meta,
+            atualizado_em = excluded.atualizado_em
+        `).bind(item.meta, agora));
+      } else {
+        comandos.push(env.DB.prepare(`
+          INSERT INTO vendas_metas_vendedores
+            (codigo_vendedor, vendedor, meta, atualizado_em)
+          VALUES (?, ?, ?, ?)
+          ON CONFLICT(codigo_vendedor) DO UPDATE SET
+            meta = excluded.meta,
+            atualizado_em = excluded.atualizado_em
+        `).bind(codigo, vendedor.nome || vendedor.usuario, item.meta, agora));
+      }
+    }
+
+    comandos.push(env.DB.prepare(`
+      INSERT INTO audit_log (id, created_at, username, action, detail)
+      VALUES (?, ?, ?, ?, ?)
+    `).bind(
+      crypto.randomUUID(),
+      agora,
+      usuario,
+      'METAS_VENDAS_ATUALIZADAS',
+      JSON.stringify({ metasFinanceiras: metas })
+    ));
+
+    await env.DB.batch(comandos);
+    return { ok: true };
+  }
+
   const temEmpresa = Object.hasOwn(dados, 'metaEmpresa');
   const temVendedor = Object.hasOwn(dados, 'vendedor');
 
