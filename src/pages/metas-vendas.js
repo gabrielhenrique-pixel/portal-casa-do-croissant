@@ -293,127 +293,78 @@ export function metasVendasPage({ podeEditar = false } = {}) {
 
     <div>
       <h1>METAS DE VENDAS</h1>
-      <p class="subtitulo">
-        Metas financeiras e metas por vendedor e produto em caixas
-      </p>
     </div>
   </header>
 
-  <p id="estado" role="status" aria-live="polite">
-    Carregando metas...
-  </p>
+   <p id="estado" class="erro" role="alert" hidden></p>
 
-  <section class="painel">
-    <h2>META FINANCEIRA TOTAL DA EMPRESA</h2>
-
-    <div class="faixa">
-      <label>
-        Meta total (R$)
-        <input
-          id="metaEmpresa"
-          type="number"
-          min="0"
-          max="999999999.99"
-          step="0.01"
-          disabled
-        >
-      </label>
-
-      <p class="ajuda">
-        Usada no velocímetro maior quando o filtro de vendedor
-        está em “Todos”.
-      </p>
-
-      <button id="salvarEmpresa" type="button" disabled>
-        Salvar meta total
-      </button>
-    </div>
-  </section>
-
-  <section class="painel">
-    <h2>METAS DO VENDEDOR</h2>
-
-    <div class="faixa">
-      <label>
-        Vendedor
-        <select id="vendedorMeta" disabled>
-          <option value="">Selecione um vendedor</option>
-        </select>
-      </label>
-
-      <label>
-        Meta financeira do vendedor (R$)
-        <input
-          id="metaDinheiro"
-          type="number"
-          min="0"
-          max="999999999.99"
-          step="0.01"
-          disabled
-        >
-      </label>
-
-      <p class="ajuda">
-        A meta financeira alimenta o ranking e o velocímetro
-        maior ao selecionar este vendedor.
-      </p>
-    </div>
-
+  <section class="painel" style="margin-top:16px">
     <div class="tabela-area">
-      <table>
+      <table aria-label="Metas financeiras">
         <thead>
           <tr>
-            <th>Código</th>
-            <th>Produto</th>
-            <th>Grupo do velocímetro</th>
-            <th>Meta em caixas</th>
+            <th scope="col">Código</th>
+            <th scope="col">Empresa / Vendedor</th>
+            <th scope="col">Meta financeira (R$)</th>
           </tr>
         </thead>
-
-        <tbody id="metasProdutos">
-          <tr>
-            <td colspan="4">Selecione um vendedor.</td>
-          </tr>
-        </tbody>
-
-        <tfoot>
-          <tr>
-            <td colspan="3">TOTAL DE CAIXAS DO VENDEDOR</td>
-            <td id="totalCaixas">—</td>
-          </tr>
-        </tfoot>
+        <tbody id="linhasMetas"></tbody>
       </table>
     </div>
-
-    <div class="rodape">
-      <span id="situacao">
-        Selecione um vendedor para consultar suas metas.
-      </span>
-
-      <button
-        id="salvarVendedor"
-        class="verde"
-        type="button"
-        disabled
-      >
-        Salvar metas do vendedor
-      </button>
-    </div>
-
-    <p class="aviso">
-      Cada velocímetro menor soma as caixas vendidas e as metas
-      dos produtos de seu grupo. “Todos” soma as metas em caixas
-      de todos os vendedores. Meta zero é exibida como “Sem meta”.
-    </p>
   </section>
-
-  <p class="aviso">
-    Metas vigentes: permanecem válidas até nova alteração,
-    como as metas financeiras atuais do portal.
-  </p>
 </main>
 
 <script>
+(function () {
+  const origem = new URLSearchParams(location.search);
+  const retorno = new URLSearchParams();
+
+  ['inicio', 'fim', 'vendedor'].forEach(function (campo) {
+    if (origem.has(campo)) retorno.set(campo, origem.get(campo));
+  });
+
+  document.getElementById('voltar').href =
+    '/dashboard-vendas' + (retorno.size ? '?' + retorno.toString() : '');
+
+  const linhas = document.getElementById('linhasMetas');
+  const estado = document.getElementById('estado');
+  const moeda = new Intl.NumberFormat('pt-BR', {
+    style: 'currency',
+    currency: 'BRL'
+  });
+
+  function adicionarLinha(codigo, nome, meta) {
+    const linha = linhas.insertRow();
+    linha.insertCell().textContent = codigo;
+    linha.insertCell().textContent = nome;
+    linha.insertCell().textContent = moeda.format(meta);
+  }
+
+  async function carregar() {
+    try {
+      const resposta = await fetch('/api/vendas/metas-painel', {
+        cache: 'no-store'
+      });
+      const dados = await resposta.json();
+
+      if (!resposta.ok) {
+        throw new Error(dados.error || 'Não foi possível carregar as metas.');
+      }
+
+      adicionarLinha('—', 'Meta total da empresa', dados.metaEmpresa);
+
+      dados.vendedores.forEach(function (vendedor) {
+        adicionarLinha(vendedor.codigoVendedor, vendedor.vendedor, vendedor.meta);
+      });
+    } catch (erro) {
+      estado.textContent = erro.message;
+      estado.hidden = false;
+    }
+  }
+
+  carregar();
+})();
+</script>
 (function() {
   var $ = function(id) {
     return document.getElementById(id);
