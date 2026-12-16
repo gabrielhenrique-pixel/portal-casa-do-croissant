@@ -652,7 +652,8 @@ export function metasVendasPage({ podeEditar = false } = {}) {
         const input = document.createElement('input');
 
         linha.insertCell().textContent = codigoProduto;
-        linha.insertCell().textContent = produto.produto;
+        linha.insertCell().textContent = String(produto.produto || '')
+          .replace(/&quot;/g, '"');
         linha.insertCell().appendChild(input);
 
         input.type = 'number';
