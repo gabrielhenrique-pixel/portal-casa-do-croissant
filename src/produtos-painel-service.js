@@ -147,24 +147,48 @@ async function consultarProdutosOmie(env, codigo = '') {
   }
 
   async function chamarOmie(call, parametros) {
-    const resposta = await fetch('https://app.omie.com.br/api/v1/geral/produtos/', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        call,
-        app_key: env.OMIE_APP_KEY,
-        app_secret: env.OMIE_APP_SECRET,
-        param: [parametros]
-      })
-    });
+    for (let tentativa = 0; tentativa < 2; tentativa++) {
+      const resposta = await fetch('https://app.omie.com.br/api/v1/geral/produtos/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          call,
+          app_key: env.OMIE_APP_KEY,
+          app_secret: env.OMIE_APP_SECRET,
+          param: [parametros]
+        })
+      });
 
-    const dados = await resposta.json().catch(() => null);
+      const dados = await resposta.json().catch(() => null);
 
-    if (!resposta.ok || !dados || dados.faultcode) {
-      throw new Error('Não foi possível consultar os produtos no Omie.');
+      if (resposta.ok && dados && !dados.faultcode) return dados;
+
+      const mensagem = String(dados?.faultstring || '');
+      const redundante = /REDUNDANT|consumo redundante/i.test(mensagem);
+      const prazo = /aguarde\s+(\d+)\s+segundos?/i.exec(mensagem);
+      const segundos = prazo ? Number(prazo[1]) : 5;
+
+      if (
+        call === 'ListarProdutos' &&
+        tentativa === 0 &&
+        redundante &&
+        segundos <= 25
+      ) {
+        await new Promise(resolve => setTimeout(resolve, (segundos + 1) * 1000));
+        continue;
+      }
+
+      const codigo = String(dados?.faultcode || '').trim();
+      const codigoSeguro = /^[A-Za-z0-9_.:-]{1,60}$/.test(codigo)
+        ? ' · ' + codigo
+        : '';
+
+      throw new Error(
+        'Não foi possível consultar os produtos no Omie (HTTP ' +
+          resposta.status + codigoSeguro +
+          (redundante ? ' · REDUNDANT' : '') + ').'
+      );
     }
-
-    return dados;
   }
 
   function normalizarProduto(item) {
