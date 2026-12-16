@@ -172,8 +172,9 @@ export function metasVendasPage({ podeEditar = false } = {}) {
     }
 
     th {
-      background: #edf4f8;
-      font-size: 11px;
+      background: #1f4e78;
+      color: #fff;
+      font-size: 12px;
       text-transform: uppercase;
     }
 
