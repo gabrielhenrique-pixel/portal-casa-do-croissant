@@ -271,6 +271,50 @@ export function metasVendasPage({ podeEditar = false } = {}) {
         width: 100px;
       }
     }
+
+      .barra-metas {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 12px;
+      padding: 14px;
+      border-radius: 14px;
+      background: #fff;
+      box-shadow: 0 3px 10px #1231;
+    }
+
+    .barra-metas .acao-meta {
+      display: grid;
+      place-items: center;
+      flex: 0 0 42px;
+      width: 42px;
+      height: 42px;
+      padding: 0;
+      border: 0;
+      border-radius: 7px;
+      color: #fff;
+      font: 700 26px/1 Arial, sans-serif;
+      opacity: 1;
+    }
+
+    .barra-metas .acao-meta-nova { background: #168447; }
+    .barra-metas .acao-meta-editar { background: #1769aa; }
+    .barra-metas .acao-meta-excluir { background: #c0392b; }
+
+    #buscaMetas {
+      flex: 1 1 220px;
+      min-width: 0;
+      min-height: 38px;
+      padding: 8px 11px;
+      border: 1px solid #b9cce0;
+      border-radius: 7px;
+      font: inherit;
+    }
+
+    .selecao-meta { width: 42px; text-align: center; }
+    .selecao-meta input { width: 13px; height: 13px; margin: 0; }
+    
   </style>
 </head>
 
@@ -299,11 +343,44 @@ export function metasVendasPage({ podeEditar = false } = {}) {
 
    <p id="estado" class="erro" role="alert" hidden></p>
 
+  <div class="barra-metas">
+    <button class="acao-meta acao-meta-nova" type="button"
+            title="Adicionar meta" aria-label="Adicionar meta" disabled>+</button>
+
+    <button class="acao-meta acao-meta-editar" type="button"
+            title="Editar metas selecionadas" aria-label="Editar metas selecionadas" disabled>
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none"
+           stroke="currentColor" stroke-width="2" stroke-linecap="round"
+           stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 20h9"></path>
+        <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L9 17l-4 1 1-4Z"></path>
+      </svg>
+    </button>
+
+    <button class="acao-meta acao-meta-excluir" type="button"
+            title="Excluir metas selecionadas" aria-label="Excluir metas selecionadas" disabled>
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none"
+           stroke="currentColor" stroke-width="2" stroke-linecap="round"
+           stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 6h18M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
+        <path d="M5 6l1 14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-14M10 10v7M14 10v7"></path>
+      </svg>
+    </button>
+
+    <input id="buscaMetas" type="search"
+           placeholder="Pesquisar código, empresa ou vendedor"
+           aria-label="Pesquisar metas">
+  </div>
+
   <section class="painel" style="margin-top:16px">
     <div class="tabela-area">
       <table aria-label="Metas financeiras">
         <thead>
           <tr>
+            <th scope="col" class="selecao-meta">
+              <input id="selecionarTodasMetas" type="checkbox"
+                     aria-label="Selecionar todas as metas visíveis" disabled>
+            </th>
             <th scope="col">Código</th>
             <th scope="col">Empresa / Vendedor</th>
             <th scope="col">Meta financeira (R$)</th>
@@ -334,8 +411,57 @@ export function metasVendasPage({ podeEditar = false } = {}) {
     currency: 'BRL'
   });
 
+  const buscaMetas = document.getElementById('buscaMetas');
+  const selecionarTodas = document.getElementById('selecionarTodasMetas');
+
+  function normalizarBusca(texto) {
+    return String(texto).normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  }
+
+  function caixasVisiveis() {
+    return Array.from(linhas.querySelectorAll('tr:not([hidden]) input[type="checkbox"]'));
+  }
+
+  function atualizarSelecaoMetas() {
+    const visiveis = caixasVisiveis();
+    const marcadas = visiveis.filter(caixa => caixa.checked).length;
+
+    selecionarTodas.disabled = visiveis.length === 0;
+    selecionarTodas.checked = visiveis.length > 0 && marcadas === visiveis.length;
+    selecionarTodas.indeterminate = marcadas > 0 && marcadas < visiveis.length;
+  }
+
+  function filtrarMetas() {
+    const termo = normalizarBusca(buscaMetas.value);
+
+    for (const linha of linhas.rows) {
+      linha.hidden = !linha.dataset.busca.includes(termo);
+    }
+
+    atualizarSelecaoMetas();
+  }
+
+  buscaMetas.addEventListener('input', filtrarMetas);
+  linhas.addEventListener('change', atualizarSelecaoMetas);
+
+  selecionarTodas.addEventListener('change', function () {
+    caixasVisiveis().forEach(caixa => { caixa.checked = selecionarTodas.checked; });
+    atualizarSelecaoMetas();
+  });
+
   function adicionarLinha(codigo, nome, meta) {
     const linha = linhas.insertRow();
+    linha.dataset.busca = normalizarBusca(codigo + ' ' + nome);
+
+    const celula = linha.insertCell();
+    celula.className = 'selecao-meta';
+
+    const caixa = document.createElement('input');
+    caixa.type = 'checkbox';
+    caixa.setAttribute('aria-label', 'Selecionar meta de ' + nome);
+    celula.appendChild(caixa);
+
     linha.insertCell().textContent = codigo;
     linha.insertCell().textContent = nome;
     linha.insertCell().textContent = moeda.format(meta);
@@ -357,6 +483,8 @@ export function metasVendasPage({ podeEditar = false } = {}) {
       dados.vendedores.forEach(function (vendedor) {
         adicionarLinha(vendedor.codigoVendedor, vendedor.vendedor, vendedor.meta);
       });
+
+      filtrarMetas();
     } catch (erro) {
       estado.textContent = erro.message;
       estado.hidden = false;
