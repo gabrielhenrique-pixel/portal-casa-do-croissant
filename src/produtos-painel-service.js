@@ -325,6 +325,91 @@ function juntarConfiguracao(produto, configuracao) {
   };
 }
 
+async function listarCatalogoProdutosComCache(env) {
+  const validade = 2 * 60_000;
+  const limiteReuso = 10 * 60_000;
+
+  await env.DB.prepare(`
+    CREATE TABLE IF NOT EXISTS produtos_catalogo_omie_cache (
+      id INTEGER PRIMARY KEY,
+      resultado TEXT,
+      consultado_em INTEGER NOT NULL DEFAULT 0,
+      reserva TEXT,
+      reservado_ate INTEGER NOT NULL DEFAULT 0
+    )
+  `).run();
+
+  await env.DB.prepare(`
+    INSERT OR IGNORE INTO produtos_catalogo_omie_cache (id) VALUES (1)
+  `).run();
+
+  const ler = () => env.DB.prepare(`
+    SELECT resultado, consultado_em
+    FROM produtos_catalogo_omie_cache
+    WHERE id = 1
+  `).first();
+
+  function reaproveitar(registro, prazo) {
+    if (!registro?.resultado || Date.now() - registro.consultado_em >= prazo) {
+      return null;
+    }
+
+    const produtos = JSON.parse(registro.resultado);
+    return Array.isArray(produtos) ? produtos : null;
+  }
+
+  const salvo = await ler();
+  const recente = reaproveitar(salvo, validade);
+  if (recente) return recente;
+
+  const agora = Date.now();
+  const reserva = crypto.randomUUID();
+
+  const bloqueio = await env.DB.prepare(`
+    UPDATE produtos_catalogo_omie_cache
+    SET reserva = ?, reservado_ate = ?
+    WHERE id = 1
+      AND reservado_ate <= ?
+      AND (resultado IS NULL OR consultado_em <= ?)
+  `).bind(reserva, agora + 120_000, agora, agora - validade).run();
+
+  if (bloqueio.meta.changes === 0) {
+    const anterior = reaproveitar(salvo, limiteReuso);
+    if (anterior) return anterior;
+
+    for (let tentativa = 0; tentativa < 30; tentativa++) {
+      const pronto = reaproveitar(await ler(), validade);
+      if (pronto) return pronto;
+
+      await new Promise(resolve => setTimeout(resolve, 1000));
+    }
+
+    throw new Error('A lista de produtos ainda está sendo atualizada. Tente novamente em instantes.');
+  }
+
+  try {
+    const produtos = await consultarProdutosOmie(env);
+
+    await env.DB.prepare(`
+      UPDATE produtos_catalogo_omie_cache
+      SET resultado = ?, consultado_em = ?
+      WHERE id = 1 AND reserva = ?
+    `).bind(JSON.stringify(produtos), Date.now(), reserva).run();
+
+    return produtos;
+  } catch (erro) {
+    const anterior = reaproveitar(salvo, limiteReuso);
+    if (anterior) return anterior;
+    throw erro;
+  } finally {
+    await env.DB.prepare(`
+      UPDATE produtos_catalogo_omie_cache
+      SET reserva = NULL, reservado_ate = 0
+      WHERE id = 1 AND reserva = ?
+    `).bind(reserva).run();
+  }
+}
+
 export async function listarCadastroProdutos(env) {
   await garantirCadastroProdutos(env);
 
@@ -333,7 +418,7 @@ export async function listarCadastroProdutos(env) {
     cadastro,
     grupos
   ] = await Promise.all([
-        consultarProdutosOmie(env),
+    listarCatalogoProdutosComCache(env),
 
     env.DB.prepare(`
       SELECT *
