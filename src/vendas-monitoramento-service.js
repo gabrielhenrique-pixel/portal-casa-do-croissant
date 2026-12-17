@@ -318,9 +318,10 @@ export async function listarNotasVendaOmie(
   env,
   inicio,
   fim,
-  projetarItens = null
+  projetarItens = null,
+  versaoProjecao = 'rentabilidade-itens-v2'
 ) {
-  const chaveInicio = projetarItens ? 'rentabilidade-itens-v2:' + inicio : inicio;
+  const chaveInicio = projetarItens ? versaoProjecao + ':' + inicio : inicio;
 
   return usarCacheFaturamentoOmie(env, chaveInicio, fim, async () => {
     const dataBr = data => data.split('-').reverse().join('/');
