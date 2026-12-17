@@ -1112,6 +1112,8 @@ tfoot td:first-child {
       var abaAtual = 'volume-produto';
 
 function medida(valor) {
+  if (abaAtual === 'volume-produto' && valor == null) return '—';
+
   if (abaAtual !== 'volume-produto') {
     return new Intl.NumberFormat('pt-BR', {
       style:'currency',
@@ -1325,7 +1327,7 @@ $('tituloDevAcumAtual').textContent =
   'Dev acum. ' + dados.fim.slice(0, 4);
 
 function percentualDevolucao(devolucao, volume) {
-  if (!volume || volume <= 0) return null;
+  if (devolucao == null || !volume || volume <= 0) return null;
   return devolucao / volume;
 }
 
