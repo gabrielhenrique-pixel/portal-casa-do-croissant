@@ -320,7 +320,7 @@ export async function listarNotasVendaOmie(
   fim,
   projetarItens = null
 ) {
-  const chaveInicio = projetarItens ? 'rentabilidade-itens-v1:' + inicio : inicio;
+  const chaveInicio = projetarItens ? 'rentabilidade-itens-v2:' + inicio : inicio;
 
   return usarCacheFaturamentoOmie(env, chaveInicio, fim, async () => {
     const dataBr = data => data.split('-').reverse().join('/');
@@ -345,7 +345,7 @@ export async function listarNotasVendaOmie(
             dEmiFinal: dataBr(fim),
             tpNF: '1',
             tpAmb: '1',
-            opPedido: '11',
+            ...(!projetarItens ? { opPedido: '11' } : {}),
             cDetalhesPedido: 'S'
           }]
         })
@@ -402,7 +402,7 @@ export async function listarNotasVendaOmie(
     }
 
     for (const nota of dados.nfCadastro) {
-      if (!nota.ide || !nota.pedido) {
+      if (!nota.ide || (!projetarItens && !nota.pedido)) {
         return { error: 'Uma nota veio sem dados do pedido.', status: 502 };
       }
 
@@ -410,8 +410,26 @@ export async function listarNotasVendaOmie(
         nota.ide.dCan ||
         nota.ide.dInut ||
         nota.ide.cDeneg === 'S' ||
-        nota.pedido.cCancelado === 'S'
+        nota.pedido?.cCancelado === 'S'
       ) continue;
+
+      const operacao = String(nota.pedido?.opPedido ?? '').trim();
+      let mascaraVenda = null;
+
+      if (projetarItens && operacao !== '11') {
+        if (operacao) continue;
+
+        if (!Array.isArray(nota.det) || nota.det.length === 0) {
+          return { error: 'Uma nota do Omie veio sem itens.', status: 502 };
+        }
+
+        const cfopsVenda = new Set(['5101', '5401', '6101', '6401']);
+        mascaraVenda = nota.det.map(item =>
+          cfopsVenda.has(String(item.prod?.CFOP ?? '').replace(/\D/g, ''))
+        );
+
+        if (!mascaraVenda.some(Boolean)) continue;
+      }
 
       const id = String(nota.compl?.nIdNF || '');
       const valores = nota.total?.ICMSTot;
@@ -426,15 +444,14 @@ export async function listarNotasVendaOmie(
 
       notasVistas.add(id);
 
-      const codigo = String(nota.pedido.nIdVendedor || '');
-
+      const codigo = String(nota.pedido?.nIdVendedor || '');
       const centavos =
         Math.round(valores.vProd * 100) -
         Math.round(valores.vDesc * 100) +
         Math.round(valores.vST * 100);
 
       if (projetarItens) {
-        notas.push([codigo, centavos, projetarItens(nota)]);
+        notas.push([codigo, centavos, projetarItens(nota), mascaraVenda]);
       } else {
         notas.push([codigo, centavos]);
       }
