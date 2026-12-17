@@ -1,5 +1,6 @@
 import {carregarClientesRentabilidade} from './clientes-rentabilidade.js';
 import {listarMetasVendedores, listarNotasVendaOmie} from './vendas-monitoramento-service.js';
+import { listarCadastroProdutos } from './produtos-painel-service.js';
 
 export async function listarBscVolumeProduto(request, env) {
   const url = new URL(request.url);
@@ -148,12 +149,128 @@ export async function listarBscVolumeProduto(request, env) {
 }
 
 export async function listarBscDevolucoesVolume(request, env) {
+  const url = new URL(request.url);
+  const hoje = dataHoje();
+  const inicio = dataValida(url.searchParams.get('inicio'), hoje.slice(0, 8) + '01');
+  const fim = dataValida(url.searchParams.get('fim'), hoje);
+
+  if (inicio > fim) {
+    return { error: 'A data inicial não pode ser maior que a data final.', status: 400 };
+  }
+
+  const inicioAnterior = mesmoPeriodoAnoAnterior(inicio);
+  const fimAnterior = mesmoPeriodoAnoAnterior(fim);
+  const janelas = [
+    [inicioAnterior, fimAnterior],
+    [inicio, fim],
+    [fimAnterior.slice(0, 4) + '-01-01', fimAnterior],
+    [fim.slice(0, 4) + '-01-01', fim]
+  ];
+  const primeira = janelas.map(j => j[0]).sort()[0];
+
+  const [lotes, itens, unidades, cadastro] = await Promise.all([
+    env.DB.prepare(
+      'SELECT inicio, fim FROM bsc_devolucoes_xml_lotes ' +
+      'WHERE fim >= ? AND inicio <= ? ORDER BY inicio'
+    ).bind(primeira, fim).all(),
+
+    env.DB.prepare(
+      'SELECT dia, codigo_produto, unidade_erp, SUM(quantidade) AS quantidade ' +
+      'FROM bsc_devolucoes_xml_itens WHERE dia BETWEEN ? AND ? ' +
+      'AND cancelada = 0 AND codigo_produto IS NOT NULL ' +
+      'GROUP BY dia, codigo_produto, unidade_erp'
+    ).bind(primeira, fim).all(),
+
+    env.DB.prepare(
+      'SELECT codigo_produto, unidade_erp, modo, pacotes_por_unidade FROM bsc_unidades_volume'
+    ).all(),
+
+    listarCadastroProdutos(env)
+  ]);
+
+  const regras = new Map((unidades.results || []).map(r => [
+    r.codigo_produto + ':' + r.unidade_erp, r
+  ]));
+  const produtos = new Map(cadastro.produtos.map(p => [String(p.codigoProduto), p]));
+
+  function temCobertura(de, ate) {
+    for (const lote of lotes.results || []) {
+      if (lote.fim < de) continue;
+      if (lote.inicio > de) return false;
+      if (lote.fim >= ate) return true;
+
+      const proximo = new Date(lote.fim + 'T00:00:00Z');
+      proximo.setUTCDate(proximo.getUTCDate() + 1);
+      de = proximo.toISOString().slice(0, 10);
+    }
+    return false;
+  }
+
+  const disponivel = janelas.map(([de, ate]) => temCobertura(de, ate));
+  const totais = disponivel.map(ok => ok ? 0 : null);
+  const porProduto = new Map();
+
+  for (const item of itens.results || []) {
+    const entra = janelas.map(([de, ate], i) =>
+      disponivel[i] && item.dia >= de && item.dia <= ate
+    );
+    if (!entra.some(Boolean)) continue;
+
+    const codigo = String(item.codigo_produto);
+    const regra = regras.get(codigo + ':' + item.unidade_erp) ||
+      regras.get(':' + item.unidade_erp);
+
+    if (!regra) {
+      return {
+        error: 'Unidade ' + item.unidade_erp + ' sem regra para o produto ' + codigo + '.',
+        status: 422
+      };
+    }
+    if (regra.modo === 'IGNORAR') continue;
+
+    const produto = produtos.get(codigo);
+    let caixas = Number(item.quantidade);
+
+    if (regra.modo === 'PACOTE') {
+      const fator = Number(produto?.pacotesPorCaixa);
+      if (!Number.isFinite(fator) || fator <= 0) {
+        return {
+          error: 'Confira Pacotes por caixa do produto ' + codigo + '.',
+          status: 422
+        };
+      }
+      caixas = caixas * Number(regra.pacotes_por_unidade) / fator;
+    }
+
+    const linha = porProduto.get(codigo) || {
+      codigoProduto: codigo,
+      produto: produto?.produto || 'Produto ' + codigo,
+      valores: disponivel.map(ok => ok ? 0 : null)
+    };
+
+    entra.forEach((ok, i) => {
+      if (ok) {
+        linha.valores[i] += caixas;
+        totais[i] += caixas;
+      }
+    });
+    porProduto.set(codigo, linha);
+  }
+
   return {
-    devolucoes: [],
-    totalAnterior: null,
-    totalAtual: null,
-    totalAcumuladoAnterior: null,
-    totalAcumuladoAtual: null
+    devolucoes: [...porProduto.values()].map(({ codigoProduto, produto, valores: v }) => ({
+      codigoProduto,
+      produto,
+      devolucaoAnterior: v[0],
+      devolucaoAtual: v[1],
+      devolucaoAcumuladaAnterior: v[2],
+      devolucaoAcumuladaAtual: v[3]
+    })).sort((a, b) => a.produto.localeCompare(b.produto, 'pt-BR')),
+
+    totalAnterior: totais[0],
+    totalAtual: totais[1],
+    totalAcumuladoAnterior: totais[2],
+    totalAcumuladoAtual: totais[3]
   };
 }
 
