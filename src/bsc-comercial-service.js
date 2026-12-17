@@ -34,8 +34,9 @@ export async function listarBscVolumeProduto(request, env) {
     ]);
   }
 
-  const [config, ...consultas] = await Promise.all([
+  const [config, unidades, ...consultas] = await Promise.all([
     env.DB.prepare('SELECT codigo_produto, pacotes_por_caixa FROM produtos_painel_config').all(),
+    env.DB.prepare('SELECT codigo_produto, unidade_erp, modo, pacotes_por_unidade FROM bsc_unidades_volume').all(),
     ...periodos.map(([de, ate, acum]) =>
       listarNotasVendaOmie(env, de < acum ? de : acum, ate, projetar, 'bsc-volume-v1')
     )
@@ -47,6 +48,10 @@ export async function listarBscVolumeProduto(request, env) {
   const fatores = new Map((config.results || []).map(p =>
     [String(p.codigo_produto), Number(p.pacotes_por_caixa)]
   ));
+    const regras = new Map((unidades.results || []).map(regra => [
+    regra.codigo_produto + ':' + regra.unidade_erp,
+    regra
+  ]));
   const mapa = new Map();
   const temVolume = [false, false];
 
@@ -60,28 +65,34 @@ export async function listarBscVolumeProduto(request, env) {
 
       for (const [j, [data, codigo, nome, qtd, unidade]] of itens.entries()) {
         if (mascaraVenda && !mascaraVenda[j]) continue;
-        if (unidade === 'KG') continue;
-
         if (!/^\d{4}-\d{2}-\d{2}$/.test(data) || !codigo ||
             !Number.isFinite(qtd) || qtd < 0) {
           return { error: 'Uma nota de venda veio sem data, produto ou quantidade válidos.', status: 502 };
         }
         if (data > ate || (data < de && data < acum)) continue;
 
-        let caixas = qtd;
-        if (!['CX', 'CAIXA'].includes(unidade)) {
-          const embalagem = /^CX([1-9]\d*)$/.exec(unidade);
-          const fator = fatores.get(codigo);
+        const regra = regras.get(codigo + ':' + unidade) || regras.get(':' + unidade);
 
-          if ((!embalagem && !['UN', 'UN1', '1UN', 'UNI', 'UND', 'UNID'].includes(unidade)) ||
-              !Number.isFinite(fator) || fator <= 0) {
+        if (!regra) {
+          return {
+            error: 'Unidade ' + (unidade || '(vazia)') +
+              ' sem regra de volume para o produto ' + codigo + '.',
+            status: 422
+          };
+        }
+        if (regra.modo === 'IGNORAR') continue;
+
+        let caixas = qtd;
+        if (regra.modo === 'PACOTE') {
+          const fator = fatores.get(codigo);
+          if (!Number.isFinite(fator) || fator <= 0) {
             return {
-              error: 'Confira a unidade e os Pacotes por caixa do produto ' + codigo + '.',
+              error: 'Confira os Pacotes por caixa do produto ' + codigo + '.',
               status: 422
             };
           }
 
-          caixas = qtd * (embalagem ? Number(embalagem[1]) : 1) / fator;
+          caixas = qtd * regra.pacotes_por_unidade / fator;
         }
 
         const linha = mapa.get(codigo) || {
