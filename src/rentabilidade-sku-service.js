@@ -73,7 +73,7 @@ export async function carregarLinhasRentabilidadeOmie(env, inicio, fim) {
 
   const linhas = [];
 
-  for (const [, totalNotaCentavos, itens] of consulta.notas) {
+  for (const [, totalNotaCentavos, itens, mascaraVenda] of consulta.notas) {
     if (!Array.isArray(itens) || itens.length === 0) {
       return { error: 'Uma nota do Omie veio sem itens.', status: 502 };
     }
@@ -91,7 +91,9 @@ export async function carregarLinhasRentabilidadeOmie(env, inicio, fim) {
       };
     }
 
-    for (const item of itens) linhas.push(item);
+    itens.forEach((item, indice) => {
+      if (!mascaraVenda || mascaraVenda[indice]) linhas.push(item);
+    });
   }
 
   return {
