@@ -1,307 +1,143 @@
 import {carregarClientesRentabilidade} from './clientes-rentabilidade.js';
-import {listarMetasVendedores} from './vendas-monitoramento-service.js';
+import {listarMetasVendedores, listarNotasVendaOmie} from './vendas-monitoramento-service.js';
 
 export async function listarBscVolumeProduto(request, env) {
   const url = new URL(request.url);
   const hoje = dataHoje();
-
-  const inicio = dataValida(
-    url.searchParams.get('inicio'),
-    hoje.slice(0, 8) + '01'
-  );
-
-  const fim = dataValida(
-    url.searchParams.get('fim'),
-    hoje
-  );
+  const inicio = dataValida(url.searchParams.get('inicio'), hoje.slice(0, 8) + '01');
+  const fim = dataValida(url.searchParams.get('fim'), hoje);
 
   if (inicio > fim) {
-    return {
-      error: 'A data inicial não pode ser maior que a data final.',
-      status: 400
-    };
+    return { error: 'A data inicial não pode ser maior que a data final.', status: 400 };
   }
-
-  if (
-    !env.SANKHYA_CLIENT_ID ||
-    !env.SANKHYA_CLIENT_SECRET ||
-    !env.SANKHYA_X_TOKEN
-  ) {
-    return {
-      error: 'A integração com o Sankhya ainda não foi configurada.',
-      status: 503
-    };
+  if (!env.OMIE_APP_KEY || !env.OMIE_APP_SECRET) {
+    return { error: 'A integração com o Omie ainda não foi configurada.', status: 503 };
   }
 
   const inicioAnterior = mesmoPeriodoAnoAnterior(inicio);
   const fimAnterior = mesmoPeriodoAnoAnterior(fim);
-
+  const inicioAcumuladoAnterior = fimAnterior.slice(0, 4) + '-01-01';
   const inicioAcumuladoAtual = fim.slice(0, 4) + '-01-01';
-  const inicioAcumuladoAnterior =
-    fimAnterior.slice(0, 4) + '-01-01';
+  const periodos = [
+    [inicioAnterior, fimAnterior, inicioAcumuladoAnterior],
+    [inicio, fim, inicioAcumuladoAtual]
+  ];
 
-  const token = await obterTokenSankhya(env);
+  function projetar(nota) {
+    const data = String(nota.ide.dEmi || '').split('/').reverse().join('-');
+    return (nota.det || []).map(({ prod }) => [
+      data,
+      String(prod?.cProd ?? '').trim(),
+      String(prod?.xProd ?? '').trim(),
+      prod?.qCom,
+      String(prod?.uCom ?? '').trim().toUpperCase()
+    ]);
+  }
 
-  const sql = [
-    'SELECT',
-    '  ITE.CODPROD AS CODIGO_PRODUTO,',
-    "  NVL(PRO.DESCRPROD, 'SEM PRODUTO') AS PRODUTO,",
+  const [config, ...consultas] = await Promise.all([
+    env.DB.prepare('SELECT codigo_produto, pacotes_por_caixa FROM produtos_painel_config').all(),
+    ...periodos.map(([de, ate, acum]) =>
+      listarNotasVendaOmie(env, de < acum ? de : acum, ate, projetar, 'bsc-volume-v1')
+    )
+  ]);
 
-    '  SUM(CASE',
-    "    WHEN CAB.DTNEG >= TO_DATE('" + inicioAnterior + "', 'YYYY-MM-DD')",
-    "     AND CAB.DTNEG < TO_DATE('" + fimAnterior + "', 'YYYY-MM-DD') + 1",
-    '    THEN NVL(ITE.QTDNEG, 0)',
-    '    ELSE 0',
-    '  END) AS QUANTIDADE_ANTERIOR,',
+  const erro = consultas.find(consulta => consulta.error);
+  if (erro) return erro;
 
-    '  SUM(CASE',
-    "    WHEN CAB.DTNEG >= TO_DATE('" + inicio + "', 'YYYY-MM-DD')",
-    "     AND CAB.DTNEG < TO_DATE('" + fim + "', 'YYYY-MM-DD') + 1",
-    '    THEN NVL(ITE.QTDNEG, 0)',
-    '    ELSE 0',
-    '  END) AS QUANTIDADE_ATUAL,',
+  const fatores = new Map((config.results || []).map(p =>
+    [String(p.codigo_produto), Number(p.pacotes_por_caixa)]
+  ));
+  const mapa = new Map();
+  const temVolume = [false, false];
 
-    '  SUM(CASE',
-    "    WHEN CAB.DTNEG >= TO_DATE('" + inicioAcumuladoAnterior + "', 'YYYY-MM-DD')",
-    "     AND CAB.DTNEG < TO_DATE('" + fimAnterior + "', 'YYYY-MM-DD') + 1",
-    '    THEN NVL(ITE.QTDNEG, 0)',
-    '    ELSE 0',
-    '  END) AS ACUMULADO_ANTERIOR,',
+  for (let i = 0; i < consultas.length; i++) {
+    const [de, ate, acum] = periodos[i];
 
-    '  SUM(CASE',
-    "    WHEN CAB.DTNEG >= TO_DATE('" + inicioAcumuladoAtual + "', 'YYYY-MM-DD')",
-    "     AND CAB.DTNEG < TO_DATE('" + fim + "', 'YYYY-MM-DD') + 1",
-    '    THEN NVL(ITE.QTDNEG, 0)',
-    '    ELSE 0',
-    '  END) AS ACUMULADO_ATUAL',
+    for (const [, , itens, mascaraVenda] of consultas[i].notas) {
+      if (!Array.isArray(itens) || !itens.length) {
+        return { error: 'Uma nota de venda veio sem itens.', status: 502 };
+      }
 
-    'FROM TGFCAB CAB',
-    'INNER JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA',
-    'LEFT JOIN TGFPRO PRO ON PRO.CODPROD = ITE.CODPROD',
+      for (const [j, [data, codigo, nome, qtd, unidade]] of itens.entries()) {
+        if (mascaraVenda && !mascaraVenda[j]) continue;
+        if (unidade === 'KG') continue;
 
-    "WHERE CAB.DTNEG >= TO_DATE('" + inicioAcumuladoAnterior + "', 'YYYY-MM-DD')",
-    "  AND CAB.DTNEG < TO_DATE('" + fim + "', 'YYYY-MM-DD') + 1",
-    "  AND CAB.TIPMOV = 'V'",
-    "  AND CAB.STATUSNOTA = 'L'",
-    '  AND CAB.CODTIPOPER IN (1101, 1107)',
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(data) || !codigo ||
+            !Number.isFinite(qtd) || qtd < 0) {
+          return { error: 'Uma nota de venda veio sem data, produto ou quantidade válidos.', status: 502 };
+        }
+        if (data > ate || (data < de && data < acum)) continue;
 
-    'GROUP BY ITE.CODPROD, PRO.DESCRPROD',
+        let caixas = qtd;
+        if (!['CX', 'CAIXA'].includes(unidade)) {
+          const embalagem = /^CX([1-9]\d*)$/.exec(unidade);
+          const fator = fatores.get(codigo);
 
-    'HAVING SUM(CASE',
-    "  WHEN CAB.DTNEG >= TO_DATE('" + inicioAcumuladoAnterior + "', 'YYYY-MM-DD')",
-    "   AND CAB.DTNEG < TO_DATE('" + fimAnterior + "', 'YYYY-MM-DD') + 1",
-    '  THEN NVL(ITE.QTDNEG, 0)',
-    '  ELSE 0',
-    'END) <> 0',
+          if ((!embalagem && !['UN', 'UN1', '1UN', 'UNI', 'UND', 'UNID'].includes(unidade)) ||
+              !Number.isFinite(fator) || fator <= 0) {
+            return {
+              error: 'Confira a unidade e os Pacotes por caixa do produto ' + codigo + '.',
+              status: 422
+            };
+          }
 
-    'OR SUM(CASE',
-    "  WHEN CAB.DTNEG >= TO_DATE('" + inicioAcumuladoAtual + "', 'YYYY-MM-DD')",
-    "   AND CAB.DTNEG < TO_DATE('" + fim + "', 'YYYY-MM-DD') + 1",
-    '  THEN NVL(ITE.QTDNEG, 0)',
-    '  ELSE 0',
-    'END) <> 0',
+          caixas = qtd * (embalagem ? Number(embalagem[1]) : 1) / fator;
+        }
 
-    'ORDER BY PRODUTO'
-  ].join('\n');
+        const linha = mapa.get(codigo) || {
+          codigoProduto: codigo, produto: nome, p: [0, 0], a: [0, 0]
+        };
 
-  const linhas = await executarConsultaSankhya(token, sql);
+        if (nome) linha.produto = nome;
+        if (data >= de) linha.p[i] += caixas;
+        if (data >= acum) linha.a[i] += caixas;
 
-  const produtos = linhas.map(function(linha) {
-    const quantidadeAnterior = numero(linha[2]);
-    const quantidadeAtual = numero(linha[3]);
-    const acumuladoAnterior = numero(linha[4]);
-    const acumuladoAtual = numero(linha[5]);
+        temVolume[i] = true;
+        mapa.set(codigo, linha);
+      }
+    }
+  }
 
-    return {
-      codigoProduto: String(linha[0] || '').trim(),
-      produto: String(linha[1] || 'Sem produto').trim(),
+  const valor = (n, i) => temVolume[i] ? n : null;
+  const variacao = (anterior, atual) =>
+    anterior > 0 && atual !== null ? (atual - anterior) / anterior : null;
 
-      quantidadeAnterior: quantidadeAnterior,
-      quantidadeAtual: quantidadeAtual,
+  const produtos = [...mapa.values()].map(({ codigoProduto, produto, p, a }) => ({
+    codigoProduto,
+    produto,
+    quantidadeAnterior: valor(p[0], 0),
+    quantidadeAtual: valor(p[1], 1),
+    acumuladoAnterior: valor(a[0], 0),
+    acumuladoAtual: valor(a[1], 1),
+    variacao: variacao(valor(p[0], 0), valor(p[1], 1)),
+    variacaoAcumulado: variacao(valor(a[0], 0), valor(a[1], 1))
+  })).sort((a, b) => a.produto.localeCompare(b.produto, 'pt-BR'));
 
-      acumuladoAnterior: acumuladoAnterior,
-      acumuladoAtual: acumuladoAtual,
+  const total = (campo, i) =>
+    valor(produtos.reduce((soma, linha) => soma + (linha[campo] ?? 0), 0), i);
 
-      variacao:
-        quantidadeAnterior > 0
-          ? (quantidadeAtual - quantidadeAnterior) / quantidadeAnterior
-          : null,
-
-      variacaoAcumulado:
-        acumuladoAnterior > 0
-          ? (acumuladoAtual - acumuladoAnterior) / acumuladoAnterior
-          : null
-    };
-  });
-
-  const totalAnterior = produtos.reduce(function(total, produto) {
-    return total + produto.quantidadeAnterior;
-  }, 0);
-
-  const totalAtual = produtos.reduce(function(total, produto) {
-    return total + produto.quantidadeAtual;
-  }, 0);
-
-  const totalAcumuladoAnterior = produtos.reduce(function(total, produto) {
-    return total + produto.acumuladoAnterior;
-  }, 0);
-
-  const totalAcumuladoAtual = produtos.reduce(function(total, produto) {
-    return total + produto.acumuladoAtual;
-  }, 0);
+  const totalAnterior = total('quantidadeAnterior', 0);
+  const totalAtual = total('quantidadeAtual', 1);
+  const totalAcumuladoAnterior = total('acumuladoAnterior', 0);
+  const totalAcumuladoAtual = total('acumuladoAtual', 1);
 
   return {
-    inicio: inicio,
-    fim: fim,
-    inicioAnterior: inicioAnterior,
-    fimAnterior: fimAnterior,
-
-    inicioAcumuladoAnterior: inicioAcumuladoAnterior,
-    inicioAcumuladoAtual: inicioAcumuladoAtual,
-
-    produtos: produtos,
-
-    totalAnterior: totalAnterior,
-    totalAtual: totalAtual,
-    totalAcumuladoAnterior: totalAcumuladoAnterior,
-    totalAcumuladoAtual: totalAcumuladoAtual,
-
-    variacaoTotal:
-      totalAnterior > 0
-        ? (totalAtual - totalAnterior) / totalAnterior
-        : null,
-
-    variacaoTotalAcumulado:
-      totalAcumuladoAnterior > 0
-        ? (totalAcumuladoAtual - totalAcumuladoAnterior) /
-          totalAcumuladoAnterior
-        : null
+    inicio, fim, inicioAnterior, fimAnterior,
+    inicioAcumuladoAnterior, inicioAcumuladoAtual,
+    produtos, totalAnterior, totalAtual,
+    totalAcumuladoAnterior, totalAcumuladoAtual,
+    variacaoTotal: variacao(totalAnterior, totalAtual),
+    variacaoTotalAcumulado: variacao(totalAcumuladoAnterior, totalAcumuladoAtual)
   };
 }
 
 export async function listarBscDevolucoesVolume(request, env) {
-  const url = new URL(request.url);
-  const hoje = dataHoje();
-
-  const inicio = dataValida(
-    url.searchParams.get('inicio'),
-    hoje.slice(0, 8) + '01'
-  );
-
-  const fim = dataValida(
-    url.searchParams.get('fim'),
-    hoje
-  );
-
-  if (inicio > fim) {
-    return {
-      error: 'A data inicial não pode ser maior que a data final.',
-      status: 400
-    };
-  }
-
-  if (
-    !env.SANKHYA_CLIENT_ID ||
-    !env.SANKHYA_CLIENT_SECRET ||
-    !env.SANKHYA_X_TOKEN
-  ) {
-    return {
-      error: 'A integração com o Sankhya ainda não foi configurada.',
-      status: 503
-    };
-  }
-
-  const inicioAnterior = mesmoPeriodoAnoAnterior(inicio);
-  const fimAnterior = mesmoPeriodoAnoAnterior(fim);
-
-  const inicioAcumuladoAtual = fim.slice(0, 4) + '-01-01';
-  const inicioAcumuladoAnterior =
-    fimAnterior.slice(0, 4) + '-01-01';
-
-  const token = await obterTokenSankhya(env);
-
-  const sql = [
-    'SELECT',
-    '  ITE.CODPROD AS CODIGO_PRODUTO,',
-    "  NVL(PRO.DESCRPROD, 'SEM PRODUTO') AS PRODUTO,",
-
-    '  SUM(CASE',
-    "    WHEN CAB.DTNEG >= TO_DATE('" + inicioAnterior + "', 'YYYY-MM-DD')",
-    "     AND CAB.DTNEG < TO_DATE('" + fimAnterior + "', 'YYYY-MM-DD') + 1",
-    '    THEN ABS(NVL(ITE.QTDNEG, 0))',
-    '    ELSE 0',
-    '  END) AS DEVOLUCAO_ANTERIOR,',
-
-    '  SUM(CASE',
-    "    WHEN CAB.DTNEG >= TO_DATE('" + inicio + "', 'YYYY-MM-DD')",
-    "     AND CAB.DTNEG < TO_DATE('" + fim + "', 'YYYY-MM-DD') + 1",
-    '    THEN ABS(NVL(ITE.QTDNEG, 0))',
-    '    ELSE 0',
-    '  END) AS DEVOLUCAO_ATUAL,',
-
-    '  SUM(CASE',
-    "    WHEN CAB.DTNEG >= TO_DATE('" + inicioAcumuladoAnterior + "', 'YYYY-MM-DD')",
-    "     AND CAB.DTNEG < TO_DATE('" + fimAnterior + "', 'YYYY-MM-DD') + 1",
-    '    THEN ABS(NVL(ITE.QTDNEG, 0))',
-    '    ELSE 0',
-    '  END) AS DEVOLUCAO_ACUMULADA_ANTERIOR,',
-
-    '  SUM(CASE',
-    "    WHEN CAB.DTNEG >= TO_DATE('" + inicioAcumuladoAtual + "', 'YYYY-MM-DD')",
-    "     AND CAB.DTNEG < TO_DATE('" + fim + "', 'YYYY-MM-DD') + 1",
-    '    THEN ABS(NVL(ITE.QTDNEG, 0))',
-    '    ELSE 0',
-    '  END) AS DEVOLUCAO_ACUMULADA_ATUAL',
-
-    'FROM TGFCAB CAB',
-    'INNER JOIN TGFITE ITE ON ITE.NUNOTA = CAB.NUNOTA',
-    'LEFT JOIN TGFPRO PRO ON PRO.CODPROD = ITE.CODPROD',
-
-    "WHERE CAB.DTNEG >= TO_DATE('" + inicioAcumuladoAnterior + "', 'YYYY-MM-DD')",
-    "  AND CAB.DTNEG < TO_DATE('" + fim + "', 'YYYY-MM-DD') + 1",
-    '  AND CAB.CODTIPOPER = 1202',
-    "  AND CAB.TIPMOV = 'D'",
-    "  AND CAB.STATUSNOTA = 'L'",
-
-    'GROUP BY ITE.CODPROD, PRO.DESCRPROD',
-    'ORDER BY PRODUTO'
-  ].join('\n');
-
-  const linhas = await executarConsultaSankhya(token, sql);
-
-  const devolucoes = linhas.map(function(linha) {
-    return {
-      codigoProduto: String(linha[0] || '').trim(),
-      produto: String(linha[1] || 'Sem produto').trim(),
-      devolucaoAnterior: numero(linha[2]),
-      devolucaoAtual: numero(linha[3]),
-      devolucaoAcumuladaAnterior: numero(linha[4]),
-      devolucaoAcumuladaAtual: numero(linha[5])
-    };
-  });
-
-  const totalAnterior = devolucoes.reduce(function(total, produto) {
-    return total + produto.devolucaoAnterior;
-  }, 0);
-
-  const totalAtual = devolucoes.reduce(function(total, produto) {
-    return total + produto.devolucaoAtual;
-  }, 0);
-
-  const totalAcumuladoAnterior = devolucoes.reduce(function(total, produto) {
-    return total + produto.devolucaoAcumuladaAnterior;
-  }, 0);
-
-  const totalAcumuladoAtual = devolucoes.reduce(function(total, produto) {
-    return total + produto.devolucaoAcumuladaAtual;
-  }, 0);
-
   return {
-    devolucoes: devolucoes,
-    totalAnterior: totalAnterior,
-    totalAtual: totalAtual,
-    totalAcumuladoAnterior: totalAcumuladoAnterior,
-    totalAcumuladoAtual: totalAcumuladoAtual
+    devolucoes: [],
+    totalAnterior: null,
+    totalAtual: null,
+    totalAcumuladoAnterior: null,
+    totalAcumuladoAtual: null
   };
 }
 
