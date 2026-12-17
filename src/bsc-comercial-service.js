@@ -30,15 +30,17 @@ export async function listarBscVolumeProduto(request, env) {
       String(prod?.cProd ?? '').trim(),
       String(prod?.xProd ?? '').trim(),
       prod?.qCom,
-      String(prod?.uCom ?? '').trim().toUpperCase()
+      String(prod?.uCom ?? '').trim().toUpperCase(),
+      String(nota.compl?.cChaveNFe ?? '').trim()
     ]);
   }
 
-  const [config, unidades, ...consultas] = await Promise.all([
+  const [config, unidades, eventos, ...consultas] = await Promise.all([
     env.DB.prepare('SELECT codigo_produto, pacotes_por_caixa FROM produtos_painel_config').all(),
     env.DB.prepare('SELECT codigo_produto, unidade_erp, modo, pacotes_por_unidade FROM bsc_unidades_volume').all(),
+    env.DB.prepare('SELECT chave_nfe FROM bsc_nfe_canceladas').all(),
     ...periodos.map(([de, ate, acum]) =>
-      listarNotasVendaOmie(env, de < acum ? de : acum, ate, projetar, 'bsc-volume-v1')
+      listarNotasVendaOmie(env, de < acum ? de : acum, ate, projetar, 'bsc-volume-v2')
     )
   ]);
 
@@ -52,6 +54,7 @@ export async function listarBscVolumeProduto(request, env) {
     regra.codigo_produto + ':' + regra.unidade_erp,
     regra
   ]));
+  const canceladas = new Set((eventos.results || []).map(evento => evento.chave_nfe));
   const mapa = new Map();
   const temVolume = [false, false];
 
@@ -62,6 +65,8 @@ export async function listarBscVolumeProduto(request, env) {
       if (!Array.isArray(itens) || !itens.length) {
         return { error: 'Uma nota de venda veio sem itens.', status: 502 };
       }
+
+         if (canceladas.has(itens[0][5])) continue;
 
       for (const [j, [data, codigo, nome, qtd, unidade]] of itens.entries()) {
         if (mascaraVenda && !mascaraVenda[j]) continue;
