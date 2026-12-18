@@ -2089,8 +2089,9 @@ if (!silencioso) {
 }
 
 async function carregar() {
+  var numeroCarga = ++sequenciaCargaBsc;
+
   if (!periodoAplicadoBsc) {
-     var numeroCarga = ++sequenciaCargaBsc;
     periodoAplicadoBsc = {
       inicio: $('inicio').value,
       fim: $('fim').value
@@ -2192,8 +2193,20 @@ var rotas = rotasPorAba[abaAtual];
 
 if (abaAtual === 'volume-produto') {
   try {
-    var respostasVolume = await Promise.all([
-      carregarVolumeBscPorBlocos(inicio, fim, numeroCarga),
+var salvoVolume = lerVolumeBscSalvo(inicio, fim);
+
+var consultaVolume = salvoVolume
+  ? Promise.resolve(salvoVolume.dados)
+  : carregarVolumeBscPorBlocos(inicio, fim, numeroCarga, false)
+      .then(function(dadosVendas) {
+        if (numeroCarga === sequenciaCargaBsc) {
+          salvarVolumeBsc(inicio, fim, dadosVendas);
+        }
+        return dadosVendas;
+      });
+
+var respostasVolume = await Promise.all([
+  consultaVolume,
       fetch(
         rotas.devolucoes +
           '?inicio=' + encodeURIComponent(inicio) +
@@ -2210,9 +2223,24 @@ if (abaAtual === 'volume-produto') {
         'Não foi possível consultar as devoluções.');
     }
 
-    if (numeroCarga === sequenciaCargaBsc) {
-      renderizar(respostasVolume[0], dadosDevolucoesVolume);
-    }
+if (numeroCarga !== sequenciaCargaBsc) return;
+
+renderizar(respostasVolume[0], dadosDevolucoesVolume);
+
+if (salvoVolume && Date.now() - salvoVolume.salvoEm >= validadeVolumeBsc) {
+  carregarVolumeBscPorBlocos(inicio, fim, numeroCarga, true)
+    .then(function(dadosNovos) {
+      if (numeroCarga !== sequenciaCargaBsc) return;
+
+      salvarVolumeBsc(inicio, fim, dadosNovos);
+      renderizar(dadosNovos, dadosDevolucoesVolume);
+    })
+    .catch(function(erroFundo) {
+      if (numeroCarga === sequenciaCargaBsc) {
+        console.warn('[BSC] Atualização de vendas não concluída:', erroFundo.message);
+      }
+    });
+}
   } catch (erroVolume) {
     if (numeroCarga !== sequenciaCargaBsc) return;
 
