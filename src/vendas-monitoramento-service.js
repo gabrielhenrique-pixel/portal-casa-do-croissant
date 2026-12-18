@@ -327,7 +327,18 @@ export async function listarNotasVendaOmie(
     const dataBr = data => data.split('-').reverse().join('/');
     const notas = [];
     const notasVistas = new Set();
-    let totalPaginas = 1;
+const dividirPeriodoBsc = versaoProjecao === 'bsc-volume-v2';
+const intervalos = [[inicio, fim]];
+const umDiaMs = 86400000;
+
+function dataIsoBsc(ms) {
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+intervalosBsc:
+while (intervalos.length > 0) {
+  const [de, ate] = intervalos.pop();
+  let totalPaginas = 1;
 
   for (let pagina = 1; pagina <= totalPaginas; pagina++) {
     const consultarPaginaOmie = () => fetch(
@@ -342,8 +353,8 @@ export async function listarNotasVendaOmie(
           param: [{
             pagina,
             registros_por_pagina: 100,
-            dEmiInicial: dataBr(inicio),
-            dEmiFinal: dataBr(fim),
+            dEmiInicial: dataBr(de),
+            dEmiFinal: dataBr(ate),
             tpNF: '1',
             tpAmb: '1',
             ...(!projetarItens ? { opPedido: '11' } : {}),
@@ -384,13 +395,39 @@ export async function listarNotasVendaOmie(
       };
     }
 
-    const paginas = Number(dados.total_de_paginas);
-    if (!Number.isInteger(paginas) || paginas < 0 || paginas > 30) {
-      return {
-        error: 'Não foi possível conferir todas as páginas. Teste um período menor.',
-        status: 502
-      };
-    }
+const totalInformado = dados.total_de_paginas;
+const paginas = Number(totalInformado);
+
+if (
+  totalInformado == null ||
+  String(totalInformado).trim() === '' ||
+  !Number.isInteger(paginas) ||
+  paginas < 0 ||
+  (paginas === 0 && dados.nfCadastro.length > 0)
+) {
+  return {
+    error: 'O Omie retornou um total de páginas inválido para ' + de + ' a ' + ate + '.',
+    status: 502
+  };
+}
+
+if (paginas > 30) {
+  if (dividirPeriodoBsc && pagina === 1 && de < ate) {
+    const primeiroDia = Date.parse(de + 'T00:00:00Z');
+    const ultimoDia = Date.parse(ate + 'T00:00:00Z');
+    const meioDia = primeiroDia +
+      Math.floor((ultimoDia - primeiroDia) / umDiaMs / 2) * umDiaMs;
+
+    intervalos.push([dataIsoBsc(meioDia + umDiaMs), ate]);
+    intervalos.push([de, dataIsoBsc(meioDia)]);
+    continue intervalosBsc;
+  }
+
+  return {
+    error: 'Não foi possível conferir todas as páginas de ' + de + ' a ' + ate + '.',
+    status: 502
+  };
+}
 
     if (pagina === 1) totalPaginas = paginas;
 
@@ -459,6 +496,7 @@ export async function listarNotasVendaOmie(
     }
   }
 
+    }
     return { notas };
   });
 }
