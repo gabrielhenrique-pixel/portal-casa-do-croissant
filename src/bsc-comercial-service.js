@@ -176,7 +176,7 @@ export async function listarBscDevolucoesVolume(request, env) {
 
     env.DB.prepare(
       'SELECT dia, codigo_produto, unidade_erp, SUM(quantidade) AS quantidade ' +
-      'FROM bsc_devolucoes_xml_itens WHERE dia BETWEEN ? AND ? ' +
+      'FROM bsc_devolucoes_xml_itens_bsc WHERE dia BETWEEN ? AND ? ' +
       'AND cancelada = 0 AND codigo_produto IS NOT NULL ' +
       'GROUP BY dia, codigo_produto, unidade_erp'
     ).bind(primeira, fim).all(),
