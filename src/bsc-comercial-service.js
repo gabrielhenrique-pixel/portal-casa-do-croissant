@@ -24,6 +24,22 @@ export async function listarBscVolumeProduto(request, env) {
     [inicio, fim, inicioAcumuladoAtual]
   ];
 
+  const somenteBloco = url.searchParams.get('modo') === 'bloco';
+
+if (somenteBloco) {
+  const dias = (
+    Date.parse(fim + 'T00:00:00Z') -
+    Date.parse(inicio + 'T00:00:00Z')
+  ) / 86400000 + 1;
+
+  if (!Number.isInteger(dias) || dias < 1 || dias > 7) {
+    return {
+      error: 'O bloco de vendas deve ter entre 1 e 7 dias.',
+      status: 400
+    };
+  }
+}
+
   function projetar(nota) {
     const data = String(nota.ide.dEmi || '').split('/').reverse().join('-');
     return (nota.det || []).map(({ prod }) => [
@@ -40,9 +56,19 @@ export async function listarBscVolumeProduto(request, env) {
     env.DB.prepare('SELECT codigo_produto, pacotes_por_caixa FROM produtos_painel_config').all(),
     env.DB.prepare('SELECT codigo_produto, unidade_erp, modo, pacotes_por_unidade FROM bsc_unidades_volume').all(),
     env.DB.prepare('SELECT chave_nfe FROM bsc_nfe_canceladas').all(),
-    ...periodos.map(([de, ate, acum]) =>
-      listarNotasVendaOmie(env, de < acum ? de : acum, ate, projetar, 'bsc-volume-v2')
-    )
+...periodos.map(([de, ate, acum], indice) => {
+  if (somenteBloco) {
+    if (indice === 0) return Promise.resolve({ notas: [] });
+
+    return listarNotasVendaOmie(
+      env, de, ate, projetar, 'bsc-volume-v2'
+    );
+  }
+
+  return listarNotasVendaOmie(
+    env, de < acum ? de : acum, ate, projetar, 'bsc-volume-v2'
+  );
+})
   ]);
 
   const erro = consultas.find(consulta => consulta.error);
