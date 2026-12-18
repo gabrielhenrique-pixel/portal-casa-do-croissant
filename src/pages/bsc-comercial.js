@@ -1856,8 +1856,205 @@ function renderizarPositivacao(dados) {
 
       var periodoAplicadoBsc = null;
 
+      var sequenciaCargaBsc = 0;
+
+async function carregarVolumeBscPorBlocos(inicio, fim, numeroCarga) {
+  var diaMs = 86400000;
+  var produtos = new Map();
+  var temVendas = [false, false];
+  var blocos = [];
+
+  function ms(data) {
+    return Date.parse(data + 'T00:00:00Z');
+  }
+
+  function isoUtc(valor) {
+    return new Date(valor).toISOString().slice(0, 10);
+  }
+
+  function anoAnterior(data) {
+    var partes = data.split('-').map(Number);
+    var ano = partes[0] - 1;
+    var mes = partes[1];
+    var ultimoDia = new Date(Date.UTC(ano, mes, 0)).getUTCDate();
+
+    return isoUtc(Date.UTC(ano, mes - 1, Math.min(partes[2], ultimoDia)));
+  }
+
+  function variacao(anterior, atual) {
+    return anterior > 0 && atual !== null
+      ? (atual - anterior) / anterior
+      : null;
+  }
+
+  function conferirCarga() {
+    if (numeroCarga !== sequenciaCargaBsc) {
+      throw Error('Consulta substituída.');
+    }
+  }
+
+  if (!Number.isFinite(ms(inicio)) || !Number.isFinite(ms(fim)) || inicio > fim) {
+    throw Error('Informe um período válido.');
+  }
+
+  var inicioAnterior = anoAnterior(inicio);
+  var fimAnterior = anoAnterior(fim);
+  var inicioAcumuladoAnterior = fimAnterior.slice(0, 4) + '-01-01';
+  var inicioAcumuladoAtual = fim.slice(0, 4) + '-01-01';
+
+  [
+    [inicioAnterior, fimAnterior, inicioAcumuladoAnterior],
+    [inicio, fim, inicioAcumuladoAtual]
+  ].forEach(function(periodo, indice) {
+    var comecoMes = ms(periodo[0]);
+    var ultimoDia = ms(periodo[1]);
+    var comecoAcumulado = ms(periodo[2]);
+    var primeiroDia = Math.min(comecoMes, comecoAcumulado);
+
+    for (var de = primeiroDia; de <= ultimoDia;) {
+      var ate = Math.min(de + 6 * diaMs, ultimoDia);
+
+      if (de < comecoMes && ate >= comecoMes) ate = comecoMes - diaMs;
+      if (de < comecoAcumulado && ate >= comecoAcumulado) {
+        ate = comecoAcumulado - diaMs;
+      }
+
+      blocos.push({
+        inicio: isoUtc(de),
+        fim: isoUtc(ate),
+        indice: indice,
+        entraNoPeriodo: de >= comecoMes,
+        entraNoAcumulado: de >= comecoAcumulado
+      });
+
+      de = ate + diaMs;
+    }
+  });
+
+  async function buscarBloco(bloco) {
+    var url = '/api/bsc/volume-produto?modo=bloco' +
+      '&inicio=' + encodeURIComponent(bloco.inicio) +
+      '&fim=' + encodeURIComponent(bloco.fim);
+
+    for (var tentativa = 0; tentativa < 3; tentativa++) {
+      conferirCarga();
+      var resposta = await fetch(url, { cache: 'no-store' });
+      var dados = await resposta.json();
+
+      if (resposta.ok && !dados.error && Array.isArray(dados.produtos)) {
+        return dados;
+      }
+
+      if ((resposta.status === 503 || resposta.status === 429) && tentativa < 2) {
+        await new Promise(function(resolve) {
+          setTimeout(resolve, 3000);
+        });
+        continue;
+      }
+
+      throw Error('Vendas de ' + bloco.inicio + ' a ' + bloco.fim + ': ' +
+        (dados.error || 'não foi possível carregar o bloco.'));
+    }
+  }
+
+  for (var i = 0; i < blocos.length; i++) {
+    conferirCarga();
+
+    var bloco = blocos[i];
+    $('estado').textContent =
+      'Consultando vendas: bloco ' + (i + 1) + ' de ' + blocos.length + '...';
+
+    var dados = await buscarBloco(bloco);
+    conferirCarga();
+
+    if (dados.totalAtual === null) {
+      if (dados.produtos.length !== 0) {
+        throw Error('O bloco de ' + bloco.inicio + ' retornou um total inconsistente.');
+      }
+      continue;
+    }
+
+    if (!Number.isFinite(dados.totalAtual)) {
+      throw Error('Volume inválido no bloco de ' + bloco.inicio + '.');
+    }
+
+    temVendas[bloco.indice] = true;
+
+    dados.produtos.forEach(function(item) {
+      if (!item.codigoProduto || !Number.isFinite(item.quantidadeAtual)) {
+        throw Error('Produto ou quantidade inválida no bloco de ' + bloco.inicio + '.');
+      }
+
+      var codigo = String(item.codigoProduto);
+      var linha = produtos.get(codigo) || {
+        codigoProduto: codigo,
+        produto: item.produto,
+        periodo: [0, 0],
+        acumulado: [0, 0]
+      };
+
+      if (item.produto) linha.produto = item.produto;
+      if (bloco.entraNoPeriodo) linha.periodo[bloco.indice] += item.quantidadeAtual;
+      if (bloco.entraNoAcumulado) linha.acumulado[bloco.indice] += item.quantidadeAtual;
+      produtos.set(codigo, linha);
+    });
+  }
+
+  function valor(numero, indice) {
+    return temVendas[indice] ? numero : null;
+  }
+
+  var linhas = Array.from(produtos.values()).map(function(item) {
+    var anterior = valor(item.periodo[0], 0);
+    var atual = valor(item.periodo[1], 1);
+    var acumuladoAnterior = valor(item.acumulado[0], 0);
+    var acumuladoAtual = valor(item.acumulado[1], 1);
+
+    return {
+      codigoProduto: item.codigoProduto,
+      produto: item.produto,
+      quantidadeAnterior: anterior,
+      quantidadeAtual: atual,
+      acumuladoAnterior: acumuladoAnterior,
+      acumuladoAtual: acumuladoAtual,
+      variacao: variacao(anterior, atual),
+      variacaoAcumulado: variacao(acumuladoAnterior, acumuladoAtual)
+    };
+  }).sort(function(a, b) {
+    return String(a.produto || '').localeCompare(String(b.produto || ''), 'pt-BR');
+  });
+
+  function total(campo, indice) {
+    return valor(linhas.reduce(function(soma, linha) {
+      return soma + (linha[campo] === null ? 0 : linha[campo]);
+    }, 0), indice);
+  }
+
+  var totalAnterior = total('quantidadeAnterior', 0);
+  var totalAtual = total('quantidadeAtual', 1);
+  var totalAcumuladoAnterior = total('acumuladoAnterior', 0);
+  var totalAcumuladoAtual = total('acumuladoAtual', 1);
+
+  return {
+    inicio: inicio,
+    fim: fim,
+    inicioAnterior: inicioAnterior,
+    fimAnterior: fimAnterior,
+    inicioAcumuladoAnterior: inicioAcumuladoAnterior,
+    inicioAcumuladoAtual: inicioAcumuladoAtual,
+    produtos: linhas,
+    totalAnterior: totalAnterior,
+    totalAtual: totalAtual,
+    totalAcumuladoAnterior: totalAcumuladoAnterior,
+    totalAcumuladoAtual: totalAcumuladoAtual,
+    variacaoTotal: variacao(totalAnterior, totalAtual),
+    variacaoTotalAcumulado: variacao(totalAcumuladoAnterior, totalAcumuladoAtual)
+  };
+}
+
 async function carregar() {
   if (!periodoAplicadoBsc) {
+     var numeroCarga = ++sequenciaCargaBsc;
     periodoAplicadoBsc = {
       inicio: $('inicio').value,
       fim: $('fim').value
@@ -1956,6 +2153,45 @@ try {
 };
 
 var rotas = rotasPorAba[abaAtual];
+
+if (abaAtual === 'volume-produto') {
+  try {
+    var respostasVolume = await Promise.all([
+      carregarVolumeBscPorBlocos(inicio, fim, numeroCarga),
+      fetch(
+        rotas.devolucoes +
+          '?inicio=' + encodeURIComponent(inicio) +
+          '&fim=' + encodeURIComponent(fim),
+        { cache: 'no-store' }
+      )
+    ]);
+
+    var respostaDevolucoes = respostasVolume[1];
+    var dadosDevolucoesVolume = await respostaDevolucoes.json();
+
+    if (!respostaDevolucoes.ok) {
+      throw Error(dadosDevolucoesVolume.error ||
+        'Não foi possível consultar as devoluções.');
+    }
+
+    if (numeroCarga === sequenciaCargaBsc) {
+      renderizar(respostasVolume[0], dadosDevolucoesVolume);
+    }
+  } catch (erroVolume) {
+    if (numeroCarga !== sequenciaCargaBsc) return;
+
+    $('estado').textContent = erroVolume.message;
+    $('estado').className = 'estado erro';
+    $('linhas').innerHTML = '';
+    [
+      'totalAnterior', 'totalAtual', 'variacaoTotal',
+      'totalAcumuladoAnterior', 'totalAcumuladoAtual', 'variacaoTotalAcumulado'
+    ].forEach(function(id) {
+      $(id).textContent = '—';
+    });
+  }
+  return;
+}
 
 var respostas = await Promise.all([
   fetch(
