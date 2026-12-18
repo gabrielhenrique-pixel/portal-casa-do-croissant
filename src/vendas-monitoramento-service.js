@@ -95,6 +95,26 @@ async function usarCacheFaturamentoOmie(env, inicio, fim, consultar) {
   try {
     novo = await consultar();
   } catch (erro) {
+    if (inicio.startsWith('bsc-volume-v2:')) {
+  const mensagem = String(erro?.message || '');
+  let causa = 'NAO_CLASSIFICADA';
+
+  if (/too many subrequests|subrequest limit/i.test(mensagem)) {
+    causa = 'LIMITE_DE_CHAMADAS';
+  } else if (/timeout|timed out|abort/i.test(mensagem)) {
+    causa = 'TEMPO_ESGOTADO';
+  } else if (/network|fetch failed|connection|socket/i.test(mensagem)) {
+    causa = 'FALHA_DE_CONEXAO';
+  } else if (erro instanceof TypeError) {
+    causa = 'TYPE_ERROR';
+  }
+
+  console.error('[BSC_VOLUME_OMIE]', {
+    inicio: inicio.slice('bsc-volume-v2:'.length),
+    fim,
+    causa
+  });
+}
     if (inicio.startsWith('pedidos-abertos-v1:')) {
       let detalhe = String(erro?.message || erro?.name || 'Erro sem detalhe');
 
