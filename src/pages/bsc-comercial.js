@@ -1858,7 +1858,41 @@ function renderizarPositivacao(dados) {
 
       var sequenciaCargaBsc = 0;
 
-async function carregarVolumeBscPorBlocos(inicio, fim, numeroCarga) {
+      var validadeVolumeBsc = 30 * 60 * 1000;
+
+function chaveVolumeBsc(inicio, fim) {
+  return 'bsc:volume-vendas:v1:' + inicio + ':' + fim;
+}
+
+function lerVolumeBscSalvo(inicio, fim) {
+  try {
+    var bruto = sessionStorage.getItem(chaveVolumeBsc(inicio, fim));
+    if (!bruto) return null;
+
+    var salvo = JSON.parse(bruto);
+    if (!salvo || !Number.isFinite(salvo.salvoEm) ||
+        !salvo.dados || !Array.isArray(salvo.dados.produtos) ||
+        salvo.dados.inicio !== inicio || salvo.dados.fim !== fim) {
+      return null;
+    }
+
+    return salvo;
+  } catch (erro) {
+    return null;
+  }
+}
+
+function salvarVolumeBsc(inicio, fim, dados) {
+  try {
+    sessionStorage.setItem(chaveVolumeBsc(inicio, fim), JSON.stringify({
+      salvoEm: Date.now(),
+      dados: dados
+    }));
+  } catch (erro) {
+  }
+}
+
+async function carregarVolumeBscPorBlocos(inicio, fim, numeroCarga, silencioso) {
   var diaMs = 86400000;
   var produtos = new Map();
   var temVendas = [false, false];
@@ -1961,8 +1995,10 @@ async function carregarVolumeBscPorBlocos(inicio, fim, numeroCarga) {
     conferirCarga();
 
     var bloco = blocos[i];
-    $('estado').textContent =
-      'Consultando vendas: bloco ' + (i + 1) + ' de ' + blocos.length + '...';
+if (!silencioso) {
+  $('estado').textContent =
+    'Consultando vendas: bloco ' + (i + 1) + ' de ' + blocos.length + '...';
+}
 
     var dados = await buscarBloco(bloco);
     conferirCarga();
