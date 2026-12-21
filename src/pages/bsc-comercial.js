@@ -1896,6 +1896,7 @@ async function carregarVolumeBscPorBlocos(
   inicio, fim, numeroCarga, silencioso, soPeriodo, blocosDaCarga
 ) {
   blocosDaCarga = blocosDaCarga || new Map();
+  var diaMs = 86400000;
 
   function ms(data) {
     return Date.parse(data + 'T00:00:00Z');
