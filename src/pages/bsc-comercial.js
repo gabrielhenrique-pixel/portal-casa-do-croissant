@@ -2200,19 +2200,81 @@ try {
 var rotas = rotasPorAba[abaAtual];
 
 if (abaAtual === 'volume-produto') {
+  var blocosDaCarga = new Map();
+
+  $('estado').textContent = 'Atualizando vendas do período…';
+  $('estado').className = 'estado';
+  $('linhas').innerHTML = '';
+
+  [
+    'totalAnterior', 'totalAtual', 'variacaoTotal',
+    'totalAcumuladoAnterior', 'totalAcumuladoAtual', 'variacaoTotalAcumulado'
+  ].forEach(function(id) {
+    $(id).textContent = '—';
+  });
+
   try {
-var salvoVolume = lerVolumeBscSalvo(inicio, fim);
+    var respostasVolume = await Promise.all([
+      carregarVolumeBscPorBlocos(
+        inicio, fim, numeroCarga, true, true, blocosDaCarga
+      ),
+      fetch(
+        rotas.devolucoes +
+          '?inicio=' + encodeURIComponent(inicio) +
+          '&fim=' + encodeURIComponent(fim),
+        { cache: 'no-store' }
+      )
+    ]);
 
-var consultaVolume = salvoVolume
-  ? Promise.resolve(salvoVolume.dados)
-  : carregarVolumeBscPorBlocos(inicio, fim, numeroCarga, false)
-      .then(function(dadosVendas) {
-        if (numeroCarga === sequenciaCargaBsc) {
-          salvarVolumeBsc(inicio, fim, dadosVendas);
-        }
-        return dadosVendas;
-      });
+    var respostaDevolucoes = respostasVolume[1];
+    var dadosDevolucoesVolume = await respostaDevolucoes.json();
 
+    if (numeroCarga !== sequenciaCargaBsc) return;
+
+    if (!respostaDevolucoes.ok) {
+      throw Error(dadosDevolucoesVolume.error ||
+        'Não foi possível consultar as devoluções.');
+    }
+
+    var vendasPeriodo = respostasVolume[0];
+    var vendasSemAcumulado = Object.assign({}, vendasPeriodo, {
+      totalAcumuladoAnterior: null,
+      totalAcumuladoAtual: null,
+      variacaoTotalAcumulado: null,
+      produtos: vendasPeriodo.produtos.map(function(produto) {
+        return Object.assign({}, produto, {
+          acumuladoAnterior: null,
+          acumuladoAtual: null,
+          variacaoAcumulado: null
+        });
+      })
+    });
+
+    renderizar(vendasSemAcumulado, dadosDevolucoesVolume);
+    $('estado').textContent = 'Atualizando o acumulado de vendas…';
+
+    carregarVolumeBscPorBlocos(
+      inicio, fim, numeroCarga, true, false, blocosDaCarga
+    ).then(function(dadosCompletos) {
+      if (numeroCarga !== sequenciaCargaBsc) return;
+      renderizar(dadosCompletos, dadosDevolucoesVolume);
+    }).catch(function(erroAcumulado) {
+      if (numeroCarga !== sequenciaCargaBsc) return;
+
+      $('estado').textContent =
+        'O período foi atualizado, mas o acumulado não foi concluído. ' +
+        erroAcumulado.message;
+      $('estado').className = 'estado erro';
+    });
+  } catch (erroVolume) {
+    if (numeroCarga !== sequenciaCargaBsc) return;
+
+    $('estado').textContent = erroVolume.message;
+    $('estado').className = 'estado erro';
+  }
+
+  return;
+}
 var respostasVolume = await Promise.all([
   consultaVolume,
       fetch(
