@@ -6928,7 +6928,7 @@ const APP_HTML = `<!doctype html>
 }
 
     .cartao-login h1 {
-      margin: 0 0 18px;
+      margin: 0 0 6px;
       color: var(--texto);
       font-size: 28px;
     }
