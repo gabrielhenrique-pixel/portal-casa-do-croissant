@@ -1983,7 +1983,8 @@ async function carregarVolumeBscPorBlocos(
       var dados = await resposta.json();
 
       if (resposta.ok && !dados.error && Array.isArray(dados.produtos)) {
-        return dados;
+      blocosDaCarga.set(chaveBloco, dados);
+      return dados;
       }
 
       if ((resposta.status === 503 || resposta.status === 429) && tentativa < 2) {
