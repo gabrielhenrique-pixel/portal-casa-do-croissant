@@ -7582,7 +7582,7 @@ const APP_HTML = `<!doctype html>
         <h1>Acesso Portal</h1>
         <img
   class="logo-login"
-   src="/imagens/logo_casa_do_croissant_transparente.png"
+   src="/imagens/logo.png"
   alt="Casa do Croissant"
 >
 
