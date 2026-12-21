@@ -2275,57 +2275,6 @@ if (abaAtual === 'volume-produto') {
 
   return;
 }
-var respostasVolume = await Promise.all([
-  consultaVolume,
-      fetch(
-        rotas.devolucoes +
-          '?inicio=' + encodeURIComponent(inicio) +
-          '&fim=' + encodeURIComponent(fim),
-        { cache: 'no-store' }
-      )
-    ]);
-
-    var respostaDevolucoes = respostasVolume[1];
-    var dadosDevolucoesVolume = await respostaDevolucoes.json();
-
-    if (!respostaDevolucoes.ok) {
-      throw Error(dadosDevolucoesVolume.error ||
-        'Não foi possível consultar as devoluções.');
-    }
-
-if (numeroCarga !== sequenciaCargaBsc) return;
-
-renderizar(respostasVolume[0], dadosDevolucoesVolume);
-
-if (salvoVolume && Date.now() - salvoVolume.salvoEm >= validadeVolumeBsc) {
-  carregarVolumeBscPorBlocos(inicio, fim, numeroCarga, true)
-    .then(function(dadosNovos) {
-      if (numeroCarga !== sequenciaCargaBsc) return;
-
-      salvarVolumeBsc(inicio, fim, dadosNovos);
-      renderizar(dadosNovos, dadosDevolucoesVolume);
-    })
-    .catch(function(erroFundo) {
-      if (numeroCarga === sequenciaCargaBsc) {
-        console.warn('[BSC] Atualização de vendas não concluída:', erroFundo.message);
-      }
-    });
-}
-  } catch (erroVolume) {
-    if (numeroCarga !== sequenciaCargaBsc) return;
-
-    $('estado').textContent = erroVolume.message;
-    $('estado').className = 'estado erro';
-    $('linhas').innerHTML = '';
-    [
-      'totalAnterior', 'totalAtual', 'variacaoTotal',
-      'totalAcumuladoAnterior', 'totalAcumuladoAtual', 'variacaoTotalAcumulado'
-    ].forEach(function(id) {
-      $(id).textContent = '—';
-    });
-  }
-  return;
-}
 
 var respostas = await Promise.all([
   fetch(
