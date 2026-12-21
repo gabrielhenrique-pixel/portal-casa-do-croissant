@@ -6907,7 +6907,7 @@ const APP_HTML = `<!doctype html>
       padding: 24px;
       background:
         linear-gradient(rgba(8, 35, 25, .58), rgba(8, 35, 25, .58)),
-        url('https://drive.google.com/thumbnail?id=1x2lOopgDUcTsdDeytSn6Mo_-TgjlaS03&sz=w1920');
+        url('/imagens/fundo-login.jpg');
       background-position: center;
       background-size: cover;
     }
@@ -7582,7 +7582,7 @@ const APP_HTML = `<!doctype html>
         <h1>Acesso Portal</h1>
         <img
   class="logo-login"
-  src="https://drive.google.com/thumbnail?id=1Y3rY3y3t4C636I2snLRVWHcNv4JZEaQt&sz=w1000"
+   src="/imagens/logo-login.png"
   alt="Casa do Croissant"
 >
 
