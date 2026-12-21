@@ -6909,7 +6909,10 @@ const APP_HTML = `<!doctype html>
         linear-gradient(rgba(8, 35, 25, .58), rgba(8, 35, 25, .58)),
         url('/imagens/WhatsApp%20Image%202026-08-28%20at%2015.08.14.jpeg');
       background-position: center;
-      background-size: cover;
+      background-position: center;
+      background-size: 100% 100%, contain;
+      background-repeat: no-repeat;
+      background-color: #15382e;
     }
 
     .cartao-login {
@@ -6929,9 +6932,9 @@ const APP_HTML = `<!doctype html>
     }
 
     .logo-login {
-      width: 240px;
+      width: 265px;
       max-width: 100%;
-      height: 100px;
+      height: 125px;
       margin: 0 auto 18px;
       object-fit: contain;
       filter: brightness(0) saturate(100%) invert(20%) sepia(24%)
