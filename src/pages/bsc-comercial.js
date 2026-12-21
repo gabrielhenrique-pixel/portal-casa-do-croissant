@@ -1897,6 +1897,9 @@ async function carregarVolumeBscPorBlocos(
 ) {
   blocosDaCarga = blocosDaCarga || new Map();
   var diaMs = 86400000;
+    var produtos = new Map();
+  var temVendas = [false, false];
+  var blocos = [];
 
   function ms(data) {
     return Date.parse(data + 'T00:00:00Z');
