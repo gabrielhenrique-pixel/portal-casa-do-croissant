@@ -6915,12 +6915,17 @@ const APP_HTML = `<!doctype html>
     .cartao-login {
       width: 100%;
       max-width: 390px;
-      padding: 30px;
+      padding: 30px 30px 16px;
       border-radius: 14px;
       background: rgba(255, 255, 255, .90);
       box-shadow: 0 15px 45px rgba(0, 0, 0, .35);
       text-align: center;
     }
+
+    #loginError:empty {
+  min-height: 0;
+  margin-top: 0;
+}
 
     .cartao-login h1 {
       margin: 0 0 18px;
