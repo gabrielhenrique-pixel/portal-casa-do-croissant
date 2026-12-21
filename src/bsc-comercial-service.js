@@ -60,9 +60,10 @@ if (somenteBloco) {
   if (somenteBloco) {
     if (indice === 0) return Promise.resolve({ notas: [] });
 
-    return listarNotasVendaOmie(
-      env, de, ate, projetar, 'bsc-volume-v2'
-    );
+return listarNotasVendaOmie(
+  env, de, ate, projetar, 'bsc-volume-v2',
+  url.searchParams.get('atualizar') === '1'
+);
   }
 
   return listarNotasVendaOmie(
