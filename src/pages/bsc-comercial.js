@@ -1892,11 +1892,10 @@ function salvarVolumeBsc(inicio, fim, dados) {
   }
 }
 
-async function carregarVolumeBscPorBlocos(inicio, fim, numeroCarga, silencioso) {
-  var diaMs = 86400000;
-  var produtos = new Map();
-  var temVendas = [false, false];
-  var blocos = [];
+async function carregarVolumeBscPorBlocos(
+  inicio, fim, numeroCarga, silencioso, soPeriodo, blocosDaCarga
+) {
+  blocosDaCarga = blocosDaCarga || new Map();
 
   function ms(data) {
     return Date.parse(data + 'T00:00:00Z');
@@ -1943,7 +1942,9 @@ async function carregarVolumeBscPorBlocos(inicio, fim, numeroCarga, silencioso) 
     var comecoMes = ms(periodo[0]);
     var ultimoDia = ms(periodo[1]);
     var comecoAcumulado = ms(periodo[2]);
-    var primeiroDia = Math.min(comecoMes, comecoAcumulado);
+    var primeiroDia = soPeriodo
+  ? comecoMes
+  : Math.min(comecoMes, comecoAcumulado);
 
     for (var de = primeiroDia; de <= ultimoDia;) {
       var ate = Math.min(de + 6 * diaMs, ultimoDia);
@@ -1965,8 +1966,14 @@ async function carregarVolumeBscPorBlocos(inicio, fim, numeroCarga, silencioso) 
     }
   });
 
-  async function buscarBloco(bloco) {
-    var url = '/api/bsc/volume-produto?modo=bloco' +
+    async function buscarBloco(bloco) {
+  var chaveBloco = bloco.inicio + ':' + bloco.fim;
+
+  if (blocosDaCarga.has(chaveBloco)) {
+    return blocosDaCarga.get(chaveBloco);
+  }
+
+  var url = '/api/bsc/volume-produto?modo=bloco&atualizar=1' +
       '&inicio=' + encodeURIComponent(bloco.inicio) +
       '&fim=' + encodeURIComponent(bloco.fim);
 
