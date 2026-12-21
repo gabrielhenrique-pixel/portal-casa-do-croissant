@@ -6907,7 +6907,7 @@ const APP_HTML = `<!doctype html>
       padding: 24px;
       background:
         linear-gradient(rgba(8, 35, 25, .58), rgba(8, 35, 25, .58)),
-        url('/imagens/fundo-login.jpg');
+        url('/imagens/WhatsApp%20Image%202026-08-28%20at%2015.08.14.jpeg');
       background-position: center;
       background-size: cover;
     }
@@ -7582,7 +7582,7 @@ const APP_HTML = `<!doctype html>
         <h1>Acesso Portal</h1>
         <img
   class="logo-login"
-   src="/imagens/logo-login.png"
+   src="/imagens/logo_casa_do_croissant_transparente.png"
   alt="Casa do Croissant"
 >
 
