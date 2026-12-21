@@ -1992,11 +1992,15 @@ async function carregarVolumeBscPorBlocos(
       }
 
       if ((resposta.status === 503 || resposta.status === 429) && tentativa < 2) {
-        await new Promise(function(resolve) {
-          setTimeout(resolve, 3000);
-        });
-        continue;
-      }
+  var esperaMs = resposta.status === 429
+    ? (tentativa === 0 ? 30000 : 60000)
+    : 3000;
+
+  await new Promise(function(resolve) {
+    setTimeout(resolve, esperaMs);
+  });
+  continue;
+}
 
       throw Error('Vendas de ' + bloco.inicio + ' a ' + bloco.fim + ': ' +
         (dados.error || 'não foi possível carregar o bloco.'));
