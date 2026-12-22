@@ -108,7 +108,7 @@ import {
   salvarMetasPainel
 } from './vendas-metas-caixas-service.js';
 import { bscComercialPage } from './pages/bsc-comercial.js';
-import { atualizarResumoVendasBsc, testarSemanaResumoBsc } from './bsc-resumo-vendas.js';
+import { atualizarResumoVendasBsc, atualizarResumoSemanalBsc } from './bsc-resumo-vendas.js';
 import {listarBscVolumeProduto,
         listarBscDevolucoesVolume,
         listarBscFinanceiroProduto,
@@ -356,8 +356,14 @@ export default {
 
 async scheduled(controller, env) {
 if (controller.cron === '*/5 * * * *') {
-  if (await testarSemanaResumoBsc(env)) return;
-  await atualizarResumoVendasBsc(env);
+  const minuto = new Date(controller.scheduledTime).getUTCMinutes();
+
+  if (minuto % 15 < 5) {
+    await atualizarResumoVendasBsc(env);
+  } else {
+    await atualizarResumoSemanalBsc(env);
+  }
+
   return;
 }
 
