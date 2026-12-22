@@ -18,7 +18,7 @@ function hojeEmSaoPaulo() {
 export async function atualizarResumoVendasBsc(env) {
   const hoje = hojeEmSaoPaulo();
   const agora = Date.now();
-  const primeiroDia = (Number(hoje.slice(0, 4)) - 1) + '-01-01';
+  const primeiroDia = hoje.slice(0, 7) + '-01';
 
   const alvo = await env.DB.prepare(`
     WITH RECURSIVE calendario(dia) AS (
@@ -107,18 +107,69 @@ export async function atualizarResumoVendasBsc(env) {
   }
 }
 
-export async function testarSemanaResumoBsc(env) {
-  const id = 'semana-2026-11-23';
-  const inicio = '2026-11-23';
-  const fim = '2026-11-29';
+export async function atualizarResumoSemanalBsc(env) {
+  const hoje = hojeEmSaoPaulo();
+  const agora = Date.now();
+  const mesCorrente = hoje.slice(0, 7) + '-01';
+  const primeiroMes = (Number(hoje.slice(0, 4)) - 1) + '-01-01';
 
-  const registro = await env.DB.prepare(`
-    INSERT INTO bsc_resumo_vendas_piloto (id, estado, iniciado_em)
-    VALUES (?, 'EM ANDAMENTO', ?)
-    ON CONFLICT(id) DO NOTHING
-  `).bind(id, new Date().toISOString()).run();
+  const alvo = await env.DB.prepare(`
+    WITH RECURSIVE meses(mes) AS (
+      SELECT ?
+      UNION ALL
+      SELECT date(mes, '+1 month')
+      FROM meses
+      WHERE date(mes, '+1 month') < ?
+    ),
+    deslocamentos(d) AS (
+      VALUES (0), (7), (14), (21), (28)
+    ),
+    blocos AS (
+      SELECT
+        m.mes,
+        date(m.mes, '+' || x.d || ' days') AS inicio,
+        MIN(
+          date(m.mes, '+' || (x.d + 6) || ' days'),
+          date(m.mes, '+1 month', '-1 day')
+        ) AS fim
+      FROM meses m CROSS JOIN deslocamentos x
+      WHERE date(m.mes, '+' || x.d || ' days') < date(m.mes, '+1 month')
+    )
+    SELECT b.inicio, b.fim
+    FROM blocos b
+    LEFT JOIN bsc_resumo_vendas_blocos s
+      ON s.inicio = b.inicio AND s.fim = b.fim
+    LEFT JOIN bsc_resumo_vendas_tentativas t
+      ON t.dia = 'semana:' || b.inicio || ':' || b.fim
+    WHERE b.mes < ?
+      AND COALESCE(t.tentar_depois, 0) <= ?
+      AND (s.inicio IS NULL OR s.atualizado_em <= ?)
+    ORDER BY
+      CASE WHEN s.inicio IS NULL THEN 0 ELSE 1 END,
+      CASE WHEN b.mes IN (date(?, '-1 month'), date(?, '-13 months'))
+           THEN 0 ELSE 1 END,
+      b.mes DESC,
+      b.inicio
+    LIMIT 1
+  `).bind(
+    primeiroMes, mesCorrente, mesCorrente, agora,
+    new Date(agora - 30 * DIA).toISOString(),
+    mesCorrente, mesCorrente
+  ).first();
 
-  if (!registro.meta.changes) return false;
+  if (!alvo) return;
+
+  const { inicio, fim } = alvo;
+  const chaveTentativa = 'semana:' + inicio + ':' + fim;
+
+  const reserva = await env.DB.prepare(`
+    INSERT INTO bsc_resumo_vendas_tentativas (dia, tentar_depois)
+    VALUES (?, ?)
+    ON CONFLICT(dia) DO UPDATE SET tentar_depois = excluded.tentar_depois
+    WHERE bsc_resumo_vendas_tentativas.tentar_depois <= ?
+  `).bind(chaveTentativa, agora + 30 * MINUTO, agora).run();
+
+  if (!reserva.meta.changes) return;
 
   try {
     const consulta = new Request(
@@ -129,7 +180,9 @@ export async function testarSemanaResumoBsc(env) {
     const resultado = await listarBscVolumeProduto(consulta, env);
 
     if (!resultado || resultado.error || !Array.isArray(resultado.produtos)) {
-      throw new Error(resultado?.error || 'Resposta inválida ao consultar a semana.');
+      console.warn('[BSC_RESUMO_SEMANAL] Não salvou', inicio, fim,
+        resultado?.error || 'Resposta inválida');
+      return;
     }
 
     const resumo = {
@@ -141,35 +194,17 @@ export async function testarSemanaResumoBsc(env) {
       }))
     };
 
-    const concluidoEm = new Date().toISOString();
-
-    await env.DB.batch([
-      env.DB.prepare(`
-        INSERT INTO bsc_resumo_vendas_blocos (inicio, fim, dados, atualizado_em)
-        VALUES (?, ?, ?, ?)
-        ON CONFLICT(inicio, fim) DO UPDATE SET
-          dados = excluded.dados,
-          atualizado_em = excluded.atualizado_em
-      `).bind(inicio, fim, JSON.stringify(resumo), concluidoEm),
-
-      env.DB.prepare(`
-        UPDATE bsc_resumo_vendas_piloto
-        SET estado = 'SALVO', finalizado_em = ?
-        WHERE id = ?
-      `).bind(concluidoEm, id)
-    ]);
-
-    console.log('[BSC_RESUMO_SEMANA] SALVO', inicio, fim);
-  } catch (erro) {
-    const mensagem = String(erro?.message || 'Falha na consulta semanal.');
     await env.DB.prepare(`
-      UPDATE bsc_resumo_vendas_piloto
-      SET estado = 'FALHOU', finalizado_em = ?, mensagem = ?
-      WHERE id = ?
-    `).bind(new Date().toISOString(), mensagem, id).run();
+      INSERT INTO bsc_resumo_vendas_blocos (inicio, fim, dados, atualizado_em)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT(inicio, fim) DO UPDATE SET
+        dados = excluded.dados,
+        atualizado_em = excluded.atualizado_em
+    `).bind(inicio, fim, JSON.stringify(resumo), new Date().toISOString()).run();
 
-    console.warn('[BSC_RESUMO_SEMANA] FALHOU', mensagem);
+    console.log('[BSC_RESUMO_SEMANAL] SALVO', inicio, fim);
+  } catch (erro) {
+    console.error('[BSC_RESUMO_SEMANAL] Falhou', inicio, fim,
+      erro?.name || 'Erro');
   }
-
-  return true;
 }
