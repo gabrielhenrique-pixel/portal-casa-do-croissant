@@ -2222,6 +2222,58 @@ if (abaAtual === 'volume-produto') {
   });
 
   try {
+    $('estado').textContent = 'Consultando resumo de vendas…';
+
+    var parametrosVolume =
+      'inicio=' + encodeURIComponent(inicio) +
+      '&fim=' + encodeURIComponent(fim);
+
+    var respostaResumo = await fetch(
+      rotas.principal + '?modo=resumo&' + parametrosVolume,
+      { cache: 'no-store' }
+    );
+
+    if (numeroCarga !== sequenciaCargaBsc) return;
+
+    if (respostaResumo.ok) {
+      var resumoSalvo = await respostaResumo.json();
+
+      var respostaDevSalvo = await fetch(
+        rotas.devolucoes + '?' + parametrosVolume,
+        { cache: 'no-store' }
+      );
+      var devolucoesSalvas = await respostaDevSalvo.json();
+
+      if (numeroCarga !== sequenciaCargaBsc) return;
+
+      if (!respostaDevSalvo.ok) {
+        throw Error(devolucoesSalvas.error ||
+          'Não foi possível consultar as devoluções.');
+      }
+
+      renderizar(resumoSalvo, devolucoesSalvas);
+
+      var horaResumo = new Intl.DateTimeFormat('pt-BR', {
+        timeZone: 'America/Sao_Paulo',
+        dateStyle: 'short',
+        timeStyle: 'short'
+      }).format(new Date(resumoSalvo.resumoAtualizadoEm));
+
+      $('estado').textContent =
+        'Resumo de vendas — bloco do mês atualizado há mais tempo: ' +
+        horaResumo +
+        (resumoSalvo.acumuladoCompleto
+          ? '.'
+          : '. Acumulado ainda em preparação.');
+      return;
+    }
+
+    if (respostaResumo.status !== 404) {
+      var erroResumo = await respostaResumo.json();
+      throw Error(erroResumo.error || 'Não foi possível consultar o resumo de vendas.');
+    }
+
+    $('estado').textContent = 'Atualizando vendas do período…';
     var respostasVolume = await Promise.all([
       carregarVolumeBscPorBlocos(
         inicio, fim, numeroCarga, true, true, blocosDaCarga
