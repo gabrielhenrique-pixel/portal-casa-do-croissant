@@ -106,3 +106,70 @@ export async function atualizarResumoVendasBsc(env) {
     console.error('[BSC_RESUMO_VENDAS] Falhou', dia, erro?.name || 'Erro');
   }
 }
+
+export async function testarSemanaResumoBsc(env) {
+  const id = 'semana-2026-11-23';
+  const inicio = '2026-11-23';
+  const fim = '2026-11-29';
+
+  const registro = await env.DB.prepare(`
+    INSERT INTO bsc_resumo_vendas_piloto (id, estado, iniciado_em)
+    VALUES (?, 'EM ANDAMENTO', ?)
+    ON CONFLICT(id) DO NOTHING
+  `).bind(id, new Date().toISOString()).run();
+
+  if (!registro.meta.changes) return false;
+
+  try {
+    const consulta = new Request(
+      'https://portal.acasadocroissant.com.br/api/bsc/volume-produto' +
+      '?modo=bloco&atualizar=1&inicio=' + inicio + '&fim=' + fim
+    );
+
+    const resultado = await listarBscVolumeProduto(consulta, env);
+
+    if (!resultado || resultado.error || !Array.isArray(resultado.produtos)) {
+      throw new Error(resultado?.error || 'Resposta inválida ao consultar a semana.');
+    }
+
+    const resumo = {
+      total: resultado.totalAtual,
+      produtos: resultado.produtos.map(p => ({
+        codigo: p.codigoProduto,
+        nome: p.produto,
+        caixas: p.quantidadeAtual
+      }))
+    };
+
+    const concluidoEm = new Date().toISOString();
+
+    await env.DB.batch([
+      env.DB.prepare(`
+        INSERT INTO bsc_resumo_vendas_blocos (inicio, fim, dados, atualizado_em)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(inicio, fim) DO UPDATE SET
+          dados = excluded.dados,
+          atualizado_em = excluded.atualizado_em
+      `).bind(inicio, fim, JSON.stringify(resumo), concluidoEm),
+
+      env.DB.prepare(`
+        UPDATE bsc_resumo_vendas_piloto
+        SET estado = 'SALVO', finalizado_em = ?
+        WHERE id = ?
+      `).bind(concluidoEm, id)
+    ]);
+
+    console.log('[BSC_RESUMO_SEMANA] SALVO', inicio, fim);
+  } catch (erro) {
+    const mensagem = String(erro?.message || 'Falha na consulta semanal.');
+    await env.DB.prepare(`
+      UPDATE bsc_resumo_vendas_piloto
+      SET estado = 'FALHOU', finalizado_em = ?, mensagem = ?
+      WHERE id = ?
+    `).bind(new Date().toISOString(), mensagem, id).run();
+
+    console.warn('[BSC_RESUMO_SEMANA] FALHOU', mensagem);
+  }
+
+  return true;
+}
