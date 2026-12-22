@@ -108,6 +108,7 @@ import {
   salvarMetasPainel
 } from './vendas-metas-caixas-service.js';
 import { bscComercialPage } from './pages/bsc-comercial.js';
+import { atualizarResumoVendasBsc } from './bsc-resumo-vendas.js';
 import {listarBscVolumeProduto,
         listarBscDevolucoesVolume,
         listarBscFinanceiroProduto,
@@ -355,48 +356,9 @@ export default {
 
 async scheduled(controller, env) {
   if (controller.cron === '*/5 * * * *') {
-    const diaTeste = '2026-11-25';
-
-    const jaSalvo = await env.DB.prepare(`
-      SELECT 1 AS existe
-      FROM bsc_resumo_vendas_blocos
-      WHERE inicio = ? AND fim = ?
-    `).bind(diaTeste, diaTeste).first();
-
-    if (jaSalvo) return;
-
-    const consulta = new Request(
-      'https://portal.acasadocroissant.com.br/api/bsc/volume-produto' +
-      '?modo=bloco&atualizar=1&inicio=' + diaTeste + '&fim=' + diaTeste
-    );
-
-    const resultado = await listarBscVolumeProduto(consulta, env);
-
-    if (resultado.error || !Array.isArray(resultado.produtos)) {
-      console.warn('[BSC_RESUMO_TESTE] Não salvou:', resultado.error || 'resposta inválida');
-      return;
-    }
-
-    const resumo = {
-      total: resultado.totalAtual,
-      produtos: resultado.produtos.map(p => ({
-        codigo: p.codigoProduto,
-        nome: p.produto,
-        caixas: p.quantidadeAtual
-      }))
-    };
-
-    await env.DB.prepare(`
-      INSERT INTO bsc_resumo_vendas_blocos (inicio, fim, dados, atualizado_em)
-      VALUES (?, ?, ?, ?)
-      ON CONFLICT(inicio, fim) DO NOTHING
-    `).bind(
-      diaTeste, diaTeste, JSON.stringify(resumo), new Date().toISOString()
-    ).run();
-
-    console.log('[BSC_RESUMO_TESTE] SALVO', diaTeste, resumo.produtos.length);
-    return;
-  }
+  await atualizarResumoVendasBsc(env);
+  return;
+}
 
   if (controller.cron !== '0 6 * * *') return;
 
