@@ -302,7 +302,123 @@ export async function listarBscDevolucoesVolume(request, env) {
 }
 
 export async function listarBscFinanceiroProduto(request, env) {
+  const params = new URL(request.url).searchParams;
+  if (params.get('modo') === 'teste-omie') {
+    return testarBscFinanceiroProdutoOmie(params, env);
+  }
   return consultarBscFinanceiroProduto(request, env, false);
+}
+
+async function testarBscFinanceiroProdutoOmie(params, env) {
+  const inicio = params.get('inicio') || '';
+  const fim = params.get('fim') || '';
+  const diaMs = 86400000;
+  const iso = ms => new Date(ms).toISOString().slice(0, 10);
+
+  function milissegundos(dia) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) return NaN;
+    const ms = Date.parse(dia + 'T00:00:00Z');
+    return Number.isFinite(ms) && iso(ms) === dia ? ms : NaN;
+  }
+
+  const primeiro = milissegundos(inicio);
+  const ultimo = milissegundos(fim);
+  const dias = (ultimo - primeiro) / diaMs + 1;
+
+  if (!Number.isInteger(dias) || dias < 1 || dias > 31) {
+    return { error: 'Informe um período válido de até 31 dias.', status: 400 };
+  }
+  if (!env.OMIE_APP_KEY || !env.OMIE_APP_SECRET) {
+    return { error: 'Integração com o Omie não configurada.', status: 503 };
+  }
+
+  const eventos = await env.DB.prepare(
+    'SELECT chave_nfe FROM bsc_nfe_canceladas'
+  ).all();
+  const canceladas = new Set(
+    (eventos.results || []).map(x => String(x.chave_nfe).trim())
+  );
+  const produtos = new Map();
+
+  function projetar(nota) {
+    const dia = String(nota.ide.dEmi || '').split('/').reverse().join('-');
+    const chave = String(nota.compl?.cChaveNFe || '').trim();
+
+    return (nota.det || []).map(({ prod }) => [
+      dia,
+      chave,
+      String(prod?.cProd ?? '').trim(),
+      String(prod?.xProd ?? '').trim(),
+      prod?.vProd ?? null,
+      prod?.vDesc ?? 0,
+      prod?.vICMSST ?? 0
+    ]);
+  }
+
+  function centavos(valor) {
+    if (typeof valor !== 'number' && typeof valor !== 'string') return NaN;
+    if (typeof valor === 'string' && !valor.trim()) return NaN;
+    const n = Number(valor);
+    return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) : NaN;
+  }
+
+  let total = 0;
+  for (let ms = primeiro; ms <= ultimo; ms += 7 * diaMs) {
+    const de = iso(ms);
+    const ate = iso(Math.min(ultimo, ms + 6 * diaMs));
+    const consulta = await listarNotasVendaOmie(
+      env, de, ate, projetar, 'bsc-financeiro-produto-teste-v1'
+    );
+
+    if (consulta.error) {
+      return {
+        error: 'Vendas de ' + de + ' a ' + ate + ': ' + consulta.error,
+        status: consulta.status || 502
+      };
+    }
+
+    for (const [, , itens, mascara] of consulta.notas) {
+      if (!Array.isArray(itens) || !itens.length) {
+        return { error: 'O Omie retornou uma nota de venda sem itens.', status: 502 };
+      }
+
+      for (const [i, [dia, chave, codigo, nome, mercadoria, desconto, st]] of itens.entries()) {
+        if ((mascara && !mascara[i]) || canceladas.has(chave)) continue;
+
+        const campos = [mercadoria, desconto, st].map(centavos);
+        if (!codigo || !Number.isFinite(milissegundos(dia)) ||
+            dia < de || dia > ate || !campos.every(Number.isSafeInteger)) {
+          return { error: 'Item de venda sem data, código ou valor válido.', status: 502 };
+        }
+
+        const [bruto, desc, icmsSt] = campos;
+        const valor = bruto - desc + icmsSt;
+        const linha = produtos.get(codigo) || {
+          codigoProduto: codigo, produto: nome || codigo, valor: 0
+        };
+
+        if (nome) linha.produto = nome;
+        linha.valor += valor;
+        total += valor;
+        produtos.set(codigo, linha);
+      }
+    }
+  }
+
+  return {
+    origem: 'omie',
+    modo: 'teste',
+    inicio,
+    fim,
+    totalAtual: total / 100,
+    produtos: [...produtos.values()]
+      .sort((a, b) => a.produto.localeCompare(b.produto, 'pt-BR'))
+      .map(p => ({
+        codigoProduto: p.codigoProduto,
+        produto: p.produto,
+        quantidadeAtual: p.valor / 100
+      }))
+  };
 }
 
 export async function listarBscDevolucoesFinanceiroProduto(request, env) {
