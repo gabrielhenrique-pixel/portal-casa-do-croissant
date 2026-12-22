@@ -1068,206 +1068,49 @@ document.getElementById('consultarDiarioFluxo')
 
         filtrosOmie.set('fim', parametros.get('fim'));
 
-        var incluirBaixasOmie = document.getElementById('fluxoBaixados').checked;
-        filtrosOmie.set(
-          'carencia',
-          document.getElementById('fluxoCarencia').checked ? '1' : '0'
-        );
-
-        filtrosOmie.set(
-          'provisoes',
-          document.getElementById('fluxoProvisoes').checked ? '1' : '0'
-        );
-
-        estado.textContent = 'Consultando títulos em aberto no Omie...';
-
-        var respostaAbertoOmie = await fetch(
-          '/api/fluxo-caixa/omie/em-aberto?' + filtrosOmie.toString(),
-          { credentials: 'same-origin', cache: 'no-store' }
-        );
-        var abertoOmie = await respostaAbertoOmie.json();
-
-        if (revisaoConsulta !== revisaoDiarioFluxo) return;
-
-        if (!respostaAbertoOmie.ok || abertoOmie.sucesso !== true) {
-          throw new Error(abertoOmie.erro || 'Não foi possível consultar os títulos em aberto.');
-        }
-
-        if (
-          abertoOmie.origem !== 'omie' ||
-          abertoOmie.conta !== contaOmie ||
-          abertoOmie.inicio !== inicioOmie ||
-          !Number.isSafeInteger(abertoOmie.receberCentavos) ||
-          !Number.isSafeInteger(abertoOmie.pagarCentavos)
-        ) {
-          throw new Error('Os valores recebidos não correspondem à conta e à data consultadas.');
-        }
-
-        var moedaOmie = function (centavos) {
-          return (centavos / 100).toLocaleString('pt-BR', {
-            style: 'currency',
-            currency: 'BRL'
-          });
-        };
-
         var fimOmie = parametros.get('fim');
-
-        if (
-          saldoOmie.fim !== fimOmie ||
-          abertoOmie.fim !== fimOmie ||
-          !Array.isArray(saldoOmie.porData) ||
-          !Array.isArray(abertoOmie.porData)
-        ) {
-          throw new Error('Os dados recebidos não correspondem ao período consultado.');
+        if (saldoOmie.fim !== fimOmie || !Array.isArray(saldoOmie.porData) ||
+            !Number.isSafeInteger(saldoOmie.saldoFinalCentavos)) {
+          throw new Error('O extrato não corresponde ao período consultado.');
         }
 
-        var diasTabelaOmie = new Map();
-
-        function obterLinhaOmie(data) {
-          if (typeof data !== 'string' || data < inicioOmie || data > fimOmie) {
-            throw new Error('Foi recebida uma data fora do período consultado.');
-          }
-
-          if (!diasTabelaOmie.has(data)) {
-            diasTabelaOmie.set(data, {
-              data: data,
-              receber: 0,
-              pagar: 0,
-              realizado: null,
-              previsto: null,
-              temExtrato: false,
-              temAberto: false
-            });
-          }
-
-          return diasTabelaOmie.get(data);
-        }
-
-        saldoOmie.porData.forEach(function (dia) {
-          var linha = obterLinhaOmie(dia.data);
-
-          if (
-            linha.temExtrato ||
-            !Number.isSafeInteger(dia.saldoRealizadoCentavos) ||
-            (dia.saldoPrevistoCentavos !== null &&
-              !Number.isSafeInteger(dia.saldoPrevistoCentavos))
-          ) {
-            throw new Error('O extrato diário veio duplicado ou com saldo inválido.');
-          }
-
-          linha.temExtrato = true;
-          linha.realizado = dia.saldoRealizadoCentavos;
-          linha.previsto = dia.saldoPrevistoCentavos;
-        });
-
-        var somaReceberOmie = 0;
-        var somaPagarOmie = 0;
-
-        abertoOmie.porData.forEach(function (dia) {
-          var linha = obterLinhaOmie(dia.data);
-
-          if (
-            linha.temAberto ||
-            !Number.isSafeInteger(dia.receberCentavos) ||
-            !Number.isSafeInteger(dia.pagarCentavos) ||
-            dia.receberCentavos < 0 ||
-            dia.pagarCentavos < 0
-          ) {
-            throw new Error('Os títulos diários vieram duplicados ou com valor inválido.');
-          }
-
-          linha.temAberto = true;
-          linha.receber = dia.receberCentavos;
-          linha.pagar = dia.pagarCentavos;
-          somaReceberOmie += linha.receber;
-          somaPagarOmie += linha.pagar;
-        });
-
-        if (
-          somaReceberOmie !== abertoOmie.receberCentavos ||
-          somaPagarOmie !== abertoOmie.pagarCentavos ||
-          !Number.isSafeInteger(saldoOmie.saldoFinalCentavos) ||
-          (saldoOmie.saldoPrevistoFinalCentavos !== null &&
-            !Number.isSafeInteger(saldoOmie.saldoPrevistoFinalCentavos))
-        ) {
-          throw new Error('Os totais do período não conferem.');
-        }
-
-                var totalRecebidoBaixas = 0;
-        var totalPagoBaixas = 0;
-
-        if (incluirBaixasOmie) {
-          estado.textContent = 'Consultando títulos baixados no Omie...';
-
-          var filtrosBaixas = new URLSearchParams({
-            conta: contaOmie,
-            inicio: inicioOmie,
-            fim: fimOmie
+        function moedaOmie(valor) {
+          return valor === null ? '—' : (valor / 100).toLocaleString('pt-BR', {
+            style: 'currency', currency: 'BRL'
           });
-
-          var respostaBaixas = await fetch(
-            '/api/fluxo-caixa/omie/baixados?' + filtrosBaixas.toString(),
-            { credentials: 'same-origin', cache: 'no-store' }
-          );
-          var baixasOmie = await respostaBaixas.json();
-
-          if (revisaoConsulta !== revisaoDiarioFluxo) return;
-
-          if (!respostaBaixas.ok || baixasOmie.sucesso !== true) {
-            throw new Error(baixasOmie.erro || 'Não foi possível consultar as baixas.');
-          }
-
-          if (
-            baixasOmie.origem !== 'omie' ||
-            baixasOmie.conta !== contaOmie ||
-            baixasOmie.inicio !== inicioOmie ||
-            baixasOmie.fim !== fimOmie ||
-            !Array.isArray(baixasOmie.porData)
-          ) {
-            throw new Error('As baixas não correspondem à conta e ao período consultados.');
-          }
-
-          var datasBaixasOmie = new Set();
-
-          baixasOmie.porData.forEach(function (dia) {
-            if (
-              datasBaixasOmie.has(dia.data) ||
-              !Number.isSafeInteger(dia.recebidoCentavos) ||
-              !Number.isSafeInteger(dia.pagoCentavos) ||
-              dia.recebidoCentavos < 0 ||
-              dia.pagoCentavos < 0
-            ) {
-              throw new Error('As baixas vieram duplicadas ou com valor inválido.');
-            }
-
-            var linha = obterLinhaOmie(dia.data);
-            datasBaixasOmie.add(dia.data);
-            linha.recebidoBaixa = dia.recebidoCentavos;
-            linha.pagoBaixa = dia.pagoCentavos;
-            totalRecebidoBaixas += dia.recebidoCentavos;
-            totalPagoBaixas += dia.pagoCentavos;
-          });
-
-          if (
-            totalRecebidoBaixas !== baixasOmie.recebidoCentavos ||
-            totalPagoBaixas !== baixasOmie.pagoCentavos
-          ) {
-            throw new Error('A soma das baixas por dia não confere com o total do Omie.');
-          }
         }
 
         function dataBrOmie(data) {
           return data.split('-').reverse().join('/');
         }
 
-        function exibirSaldoOmie(valor) {
-          return valor === null ? '—' : moedaOmie(valor);
+        var saldoConciliado = null;
+        var extratosUsados = [saldoOmie];
+
+        if (usarSaldoInicialConciliado) {
+          var consultaConciliado = new URLSearchParams({
+            conta: contaOmie, inicio: inicioOmie, baseConciliada: '1'
+          });
+          var baseOmie = await buscarJsonDiarioFluxo(
+            '/api/fluxo-caixa/omie/saldo-inicial', consultaConciliado.toString()
+          );
+          if (revisaoConsulta !== revisaoDiarioFluxo) return;
+
+          var anterior = new Date(inicioOmie + 'T00:00:00Z');
+          anterior.setUTCDate(anterior.getUTCDate() - 1);
+          if (baseOmie.origem !== 'omie' || baseOmie.conta !== contaOmie ||
+              baseOmie.inicio !== inicioOmie ||
+              baseOmie.dataBase !== anterior.toISOString().slice(0, 10) ||
+              !Number.isSafeInteger(baseOmie.saldoInicialConciliadoCentavos)) {
+            throw new Error('Saldo inicial conciliado inválido.');
+          }
+          saldoConciliado = baseOmie.saldoInicialConciliadoCentavos;
+          extratosUsados.push(baseOmie);
         }
 
         function adicionarLinhaOmie(secao, valores, classe) {
           var linha = secao.insertRow();
           if (classe) linha.className = classe;
-
           valores.forEach(function (valor) {
             linha.insertCell().textContent = valor;
           });
@@ -1275,12 +1118,12 @@ document.getElementById('consultarDiarioFluxo')
 
         var tabelaOmie = document.createElement('table');
         tabelaOmie.className = 'tabela-fluxo';
+        var cabecalhoOmie = tabelaOmie.createTHead().insertRow();
 
-              var cabecalhoOmie = tabelaOmie.createTHead().insertRow();
         [
-          'Data', 'Conta corrente', 'Receita', 'Despesa',
-          'Diferença diária', 'Saldo acumulado do fluxo',
-          'Saldo realizado', 'Saldo previsto do Omie'
+          'Data', 'Conta corrente', 'A receber previsto', 'A pagar previsto',
+          'Entradas realizadas', 'Saídas realizadas', 'Saldo realizado',
+          'Saldo previsto do Omie'
         ].forEach(function (nome) {
           var th = document.createElement('th');
           th.scope = 'col';
@@ -1288,120 +1131,80 @@ document.getElementById('consultarDiarioFluxo')
           cabecalhoOmie.appendChild(th);
         });
 
-        var saldoInicialFluxoOmie = saldoOmie.saldoInicialCentavos;
-        var extratosUsados = [saldoOmie];
-
-        if (usarSaldoInicialConciliado) {
-          estado.textContent = 'Consultando saldo inicial conciliado...';
-
-          var parametrosConciliado = new URLSearchParams({
-            conta: contaOmie,
-            inicio: inicioOmie,
-            baseConciliada: '1'
-          });
-
-          var saldoConciliadoOmie = await buscarJsonDiarioFluxo(
-            '/api/fluxo-caixa/omie/saldo-inicial',
-            parametrosConciliado.toString()
-          );
-
-          if (revisaoConsulta !== revisaoDiarioFluxo) return;
-
-          var diaAnterior = new Date(inicioOmie + 'T00:00:00Z');
-          diaAnterior.setUTCDate(diaAnterior.getUTCDate() - 1);
-          var dataBaseEsperada = diaAnterior.toISOString().slice(0, 10);
-
-          if (
-            saldoConciliadoOmie.origem !== 'omie' ||
-            saldoConciliadoOmie.conta !== contaOmie ||
-            saldoConciliadoOmie.inicio !== inicioOmie ||
-            saldoConciliadoOmie.dataBase !== dataBaseEsperada ||
-            !Number.isSafeInteger(saldoConciliadoOmie.saldoInicialConciliadoCentavos)
-          ) {
-            throw new Error('O saldo conciliado não corresponde à conta e à data solicitadas.');
-          }
-
-          saldoInicialFluxoOmie = saldoConciliadoOmie.saldoInicialConciliadoCentavos;
-          extratosUsados.push(saldoConciliadoOmie);
-        }
-
         var corpoOmie = tabelaOmie.createTBody();
-        var acumuladoFluxoOmie = saldoInicialFluxoOmie;
-
         adicionarLinhaOmie(corpoOmie, [
-          (usarSaldoInicialConciliado ? 'Saldo inicial conciliado em ' : 'Saldo inicial em ') +
-            dataBrOmie(inicioOmie),
-          'Itaú Unibanco',
-          '—',
-          '—',
-          '—',
-          moedaOmie(acumuladoFluxoOmie),
-          moedaOmie(saldoOmie.saldoInicialCentavos),
-          '—'
+          'Saldo inicial em ' + dataBrOmie(inicioOmie), 'Itaú Unibanco',
+          '—', '—', '—', '—', moedaOmie(saldoOmie.saldoInicialCentavos), '—'
         ], 'linha-saldo');
 
-        Array.from(diasTabelaOmie.values())
-          .sort(function (a, b) {
-            return a.data.localeCompare(b.data);
-          })
-          .forEach(function (dia) {
-            var receita = dia.receber + (dia.recebidoBaixa || 0);
-            var pagamentos = dia.pagar + (dia.pagoBaixa || 0);
-            var despesa = pagamentos === 0 ? 0 : -pagamentos;
-            var diferenca = receita + despesa;
+        var receber = 0, pagar = 0, entradas = 0, saidas = 0;
+        var saldo = saldoOmie.saldoInicialCentavos;
+        var ultimaData = '';
 
-            acumuladoFluxoOmie += diferenca;
+        saldoOmie.porData.forEach(function (dia) {
+          if (!dia.data || dia.data < inicioOmie || dia.data > fimOmie ||
+              dia.data <= ultimaData ||
+              ![dia.receberPrevistoCentavos, dia.pagarPrevistoCentavos,
+                dia.entradasCentavos, dia.saidasCentavos,
+                dia.saldoRealizadoCentavos].every(Number.isSafeInteger) ||
+              (dia.saldoPrevistoCentavos !== null &&
+                !Number.isSafeInteger(dia.saldoPrevistoCentavos))) {
+            throw new Error('O extrato diário veio incompleto ou inválido.');
+          }
 
-            adicionarLinhaOmie(corpoOmie, [
-              dataBrOmie(dia.data),
-              'Itaú Unibanco',
-              moedaOmie(receita),
-              moedaOmie(despesa),
-              moedaOmie(diferenca),
-              moedaOmie(acumuladoFluxoOmie),
-              exibirSaldoOmie(dia.realizado),
-              exibirSaldoOmie(dia.previsto)
-            ]);
-          });
+          ultimaData = dia.data;
+          receber += dia.receberPrevistoCentavos;
+          pagar += dia.pagarPrevistoCentavos;
+          entradas += dia.entradasCentavos;
+          saidas += dia.saidasCentavos;
+          saldo += dia.entradasCentavos - dia.saidasCentavos;
 
-        var totalReceitaFluxo = somaReceberOmie + totalRecebidoBaixas;
-        var totalPagamentosFluxo = somaPagarOmie + totalPagoBaixas;
-        var totalDespesaFluxo = totalPagamentosFluxo === 0 ? 0 : -totalPagamentosFluxo;
-        var totalDiferencaFluxo = totalReceitaFluxo + totalDespesaFluxo;
+          if (saldo !== dia.saldoRealizadoCentavos) {
+            throw new Error('Os movimentos não fecham com o saldo do dia.');
+          }
 
-        if (acumuladoFluxoOmie !== saldoInicialFluxoOmie + totalDiferencaFluxo) {
-          throw new Error('O saldo acumulado não confere com o total do fluxo.');
+          adicionarLinhaOmie(corpoOmie, [
+            dataBrOmie(dia.data), 'Itaú Unibanco',
+            moedaOmie(dia.receberPrevistoCentavos), moedaOmie(-dia.pagarPrevistoCentavos),
+            moedaOmie(dia.entradasCentavos), moedaOmie(-dia.saidasCentavos),
+            moedaOmie(dia.saldoRealizadoCentavos), moedaOmie(dia.saldoPrevistoCentavos)
+          ]);
+        });
+
+        if (saldo !== saldoOmie.saldoFinalCentavos ||
+            entradas !== saldoOmie.entradasCentavos || saidas !== saldoOmie.saidasCentavos ||
+            (saldoOmie.saldoPrevistoFinalCentavos !== null &&
+              !Number.isSafeInteger(saldoOmie.saldoPrevistoFinalCentavos))) {
+          throw new Error('Os totais do período não conferem com o extrato.');
         }
 
         adicionarLinhaOmie(tabelaOmie.createTFoot(), [
           'Total / saldo final: ' + dataBrOmie(inicioOmie) + ' a ' + dataBrOmie(fimOmie),
-          'Itaú Unibanco',
-          moedaOmie(totalReceitaFluxo),
-          moedaOmie(totalDespesaFluxo),
-          moedaOmie(totalDiferencaFluxo),
-          moedaOmie(acumuladoFluxoOmie),
-          moedaOmie(saldoOmie.saldoFinalCentavos),
-          exibirSaldoOmie(saldoOmie.saldoPrevistoFinalCentavos)
+          'Itaú Unibanco', moedaOmie(receber), moedaOmie(-pagar),
+          moedaOmie(entradas), moedaOmie(-saidas), moedaOmie(saldo),
+          moedaOmie(saldoOmie.saldoPrevistoFinalCentavos)
         ], 'linha-saldo');
 
         var caixaOmie = document.createElement('div');
         caixaOmie.className = 'tabela-fluxo-container';
         caixaOmie.appendChild(tabelaOmie);
-        resultado.replaceChildren(caixaOmie);
 
-        var extratoAntigo = extratosUsados
-          .filter(function (extrato) {
-            return extrato.extratoDesatualizado && extrato.consultadoEm;
-          })
-          .sort(function (a, b) {
-            return a.consultadoEm.localeCompare(b.consultadoEm);
-          })[0];
+        var notaOmie = document.createElement('p');
+        notaOmie.textContent =
+          'O Itaú segue o extrato do Omie. Provisões, Carência e Títulos baixados ' +
+          'não alteram esta visão; previsto e realizado são exibidos separadamente.';
+        if (saldoConciliado !== null) {
+          notaOmie.textContent += ' Saldo inicial conciliado: ' + moedaOmie(saldoConciliado) + '.';
+        }
 
+        resultado.replaceChildren(notaOmie, caixaOmie);
+
+        var extratoAntigo = extratosUsados.find(function (item) {
+          return item.extratoDesatualizado && item.consultadoEm;
+        });
         estado.textContent = extratoAntigo
-          ? 'Exibindo extrato salvo em ' +
-            new Date(extratoAntigo.consultadoEm).toLocaleString('pt-BR', {
-              timeZone: 'America/Sao_Paulo'
-            }) + '.'
+          ? 'Exibindo extrato salvo em ' + new Date(extratoAntigo.consultadoEm)
+              .toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }) + '.'
           : '';
 
         return;
