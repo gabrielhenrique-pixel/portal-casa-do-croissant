@@ -108,7 +108,7 @@ import {
   salvarMetasPainel
 } from './vendas-metas-caixas-service.js';
 import { bscComercialPage } from './pages/bsc-comercial.js';
-import { atualizarResumoVendasBsc, atualizarResumoSemanalBsc } from './bsc-resumo-vendas.js';
+import { atualizarResumoVendasBsc, atualizarResumoSemanalBsc, lerResumoVendasBsc } from './bsc-resumo-vendas.js';
 import {listarBscVolumeProduto,
         listarBscDevolucoesVolume,
         listarBscFinanceiroProduto,
@@ -3137,7 +3137,9 @@ if (
   }
 
   try {
-    const resultado = await listarBscVolumeProduto(request, env);
+    const resultado = url.searchParams.get('modo') === 'resumo'
+      ? await lerResumoVendasBsc(request, env)
+      : await listarBscVolumeProduto(request, env);
 
     if (resultado.error) {
       return json(
