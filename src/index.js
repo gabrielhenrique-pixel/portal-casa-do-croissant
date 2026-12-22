@@ -2352,7 +2352,7 @@ if (
     'extrato-v1',
     conta,
     inicio,
-    baseConciliada ? 'conciliado' : comRealizado ? 'realizado' : 'saldo',
+    baseConciliada ? 'conciliado' : comRealizado ? 'realizado-previsto-v2' : 'saldo',
     !baseConciliada && comRealizado ? (url.searchParams.get('fim') ?? inicio) : inicio
   ]);
 
@@ -2522,6 +2522,8 @@ if (
             entradasCentavos: 0,
             saidasCentavos: 0,
             quantidadeMovimentos: 0,
+            receberPrevistoCentavos: 0,
+            pagarPrevistoCentavos: 0,
             saldoRealizadoCentavos: saldoAnterior,
             saldoPrevistoCentavos: null
           });
@@ -2531,6 +2533,19 @@ if (
         const saldoLinha = Math.round(mov.nSaldo * 100);
         const variacao = saldoLinha - saldoAnterior;
         const valorDocumento = Math.round(mov.nValorDocumento * 100);
+
+                if (String(mov.cSituacao || '').trim().toLowerCase() === 'previsto') {
+          const natureza = String(mov.cNatureza || '').trim().toUpperCase();
+
+          if (variacao !== 0 || !['R', 'P'].includes(natureza)) {
+            return responder({
+              erro: 'O Omie retornou uma previsão incompatível com o extrato.'
+            }, 502);
+          }
+
+          if (natureza === 'R') linha.receberPrevistoCentavos += valorDocumento;
+          else linha.pagarPrevistoCentavos -= valorDocumento;
+        }
 
         if (variacao !== 0) {
           if (variacao !== valorDocumento) {
