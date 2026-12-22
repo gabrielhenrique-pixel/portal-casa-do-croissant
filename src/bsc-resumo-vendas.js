@@ -208,3 +208,151 @@ export async function atualizarResumoSemanalBsc(env) {
       erro?.name || 'Erro');
   }
 }
+
+export async function lerResumoVendasBsc(request, env) {
+  const url = new URL(request.url);
+  const inicio = url.searchParams.get('inicio') || '';
+  const fim = url.searchParams.get('fim') || '';
+
+  const indisponivel = () => ({
+    error: 'Resumo completo indisponível para este período.',
+    status: 404
+  });
+
+  const partes = /^(\d{4})-(0[1-9]|1[0-2])-01$/.exec(inicio);
+  if (!partes) return indisponivel();
+
+  const ano = Number(partes[1]);
+  const mes = Number(partes[2]);
+
+  function dataIso(a, m, d) {
+    return new Date(Date.UTC(a, m - 1, d)).toISOString().slice(0, 10);
+  }
+
+  function ultimoDia(a, m) {
+    return new Date(Date.UTC(a, m, 0)).getUTCDate();
+  }
+
+  if (fim !== dataIso(ano, mes, ultimoDia(ano, mes)) ||
+      fim >= hojeEmSaoPaulo()) {
+    return indisponivel();
+  }
+
+  const inicioAnterior = dataIso(ano - 1, mes, 1);
+  const fimAnterior = dataIso(ano - 1, mes, ultimoDia(ano - 1, mes));
+  const inicioAcumuladoAnterior = dataIso(ano - 1, 1, 1);
+  const inicioAcumuladoAtual = dataIso(ano, 1, 1);
+
+  const { results } = await env.DB.prepare(`
+    SELECT inicio, fim, dados, atualizado_em
+    FROM bsc_resumo_vendas_blocos
+    WHERE inicio BETWEEN ? AND ? OR inicio BETWEEN ? AND ?
+  `).bind(
+    inicioAcumuladoAnterior, fimAnterior,
+    inicioAcumuladoAtual, fim
+  ).all();
+
+  const porBloco = new Map(results.map(r => [r.inicio + ':' + r.fim, r]));
+
+  function somar(a, mesInicial) {
+    const porProduto = new Map();
+    let temVendas = false;
+    let maisAntigo = null;
+
+    for (let m = mesInicial; m <= mes; m++) {
+      const ultimo = ultimoDia(a, m);
+
+      for (let d = 1; d <= ultimo; d += 7) {
+        const chave = dataIso(a, m, d) + ':' +
+          dataIso(a, m, Math.min(d + 6, ultimo));
+        const bloco = porBloco.get(chave);
+
+        if (!bloco || !Number.isFinite(Date.parse(bloco.atualizado_em))) return null;
+
+        maisAntigo = !maisAntigo || bloco.atualizado_em < maisAntigo
+          ? bloco.atualizado_em : maisAntigo;
+
+        const resumo = JSON.parse(bloco.dados);
+        if (!Array.isArray(resumo?.produtos)) return null;
+
+        if (resumo.total === null) {
+          if (resumo.produtos.length) return null;
+          continue;
+        }
+
+        if (!Number.isFinite(resumo.total)) return null;
+        temVendas = true;
+
+        for (const p of resumo.produtos) {
+          if (!p.codigo || !Number.isFinite(p.caixas)) return null;
+
+          const codigo = String(p.codigo);
+          const saldo = porProduto.get(codigo) || { nome: '', caixas: 0 };
+          saldo.caixas += p.caixas;
+          if (p.nome) saldo.nome = p.nome;
+          porProduto.set(codigo, saldo);
+        }
+      }
+    }
+
+    return { porProduto, temVendas, maisAntigo };
+  }
+
+  const anterior = somar(ano - 1, mes);
+  const atual = somar(ano, mes);
+  if (!anterior || !atual) return indisponivel();
+
+  const acumAnterior = mes === 1 ? anterior : somar(ano - 1, 1);
+  const acumAtual = mes === 1 ? atual : somar(ano, 1);
+  const grupos = [anterior, atual, acumAnterior, acumAtual];
+
+  const codigos = new Set(
+    grupos.filter(Boolean).flatMap(g => [...g.porProduto.keys()])
+  );
+
+  const quantidade = (g, codigo) =>
+    g?.temVendas ? (g.porProduto.get(codigo)?.caixas ?? 0) : null;
+
+  const variacao = (a, b) => a > 0 && b !== null ? (b - a) / a : null;
+
+  const produtos = [...codigos].map(codigo => {
+    const a = quantidade(anterior, codigo);
+    const b = quantidade(atual, codigo);
+    const aa = quantidade(acumAnterior, codigo);
+    const ab = quantidade(acumAtual, codigo);
+
+    return {
+      codigoProduto: codigo,
+      produto: atual.porProduto.get(codigo)?.nome ||
+        anterior.porProduto.get(codigo)?.nome ||
+        acumAtual?.porProduto.get(codigo)?.nome ||
+        acumAnterior?.porProduto.get(codigo)?.nome || codigo,
+      quantidadeAnterior: a,
+      quantidadeAtual: b,
+      acumuladoAnterior: aa,
+      acumuladoAtual: ab,
+      variacao: variacao(a, b),
+      variacaoAcumulado: variacao(aa, ab)
+    };
+  }).sort((a, b) => a.produto.localeCompare(b.produto, 'pt-BR'));
+
+  const total = (g, campo) => g?.temVendas
+    ? produtos.reduce((soma, p) => soma + (p[campo] ?? 0), 0)
+    : null;
+
+  const totalAnterior = total(anterior, 'quantidadeAnterior');
+  const totalAtual = total(atual, 'quantidadeAtual');
+  const totalAcumuladoAnterior = total(acumAnterior, 'acumuladoAnterior');
+  const totalAcumuladoAtual = total(acumAtual, 'acumuladoAtual');
+
+  return {
+    inicio, fim, inicioAnterior, fimAnterior,
+    inicioAcumuladoAnterior, inicioAcumuladoAtual,
+    produtos, totalAnterior, totalAtual,
+    totalAcumuladoAnterior, totalAcumuladoAtual,
+    variacaoTotal: variacao(totalAnterior, totalAtual),
+    variacaoTotalAcumulado: variacao(totalAcumuladoAnterior, totalAcumuladoAtual),
+    resumoAtualizadoEm: [anterior.maisAntigo, atual.maisAntigo].sort()[0],
+    acumuladoCompleto: Boolean(acumAnterior && acumAtual)
+  };
+}
